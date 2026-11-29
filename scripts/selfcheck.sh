@@ -105,6 +105,17 @@ grep -Fq -- 'nameEl.innerHTML = "当前账号 <b>"' "$WEB" \
 
 # ---------- URL 方案校验：前后端各一道 ----------
 grep -Fq -- 'function safeUrl(' "$WEB" && ok "前端有 URL 方案校验" || bad "前端没挡 javascript:"
+# 2026-11-29：内置图标是前端现算的 data:image/svg+xml，被 safeUrl 清成空串后
+# 编辑弹窗预览框 + 「常用（离线内置）」24 个图标全裂图。<img src> 走 safeImgUrl。
+grep -Fq -- 'function safeImgUrl(' "$WEB" && ok "img src 有单独的方案校验（放行 data:image）" \
+  || bad "没有 safeImgUrl：内置 data: 图标会被清成空串（编辑弹窗整片裂图）"
+grep -Fq -- 'esc(safeImgUrl(it.url))' "$WEB" && ok "图标库网格用 safeImgUrl" \
+  || bad "图标库网格没走 safeImgUrl（内置图标裂图）"
+grep -Fq -- "esc(safeImgUrl(u))" "$WEB" && ok "图标预览用 safeImgUrl" \
+  || bad "图标预览没走 safeImgUrl（预览框裂图）"
+# href 那条必须保持严格，别拿 safeImgUrl 去填 data-href
+grep -Fq -- 'var safeHref = safeUrl(href)' "$WEB" && ok "卡片链接仍用严格 safeUrl" \
+  || bad "卡片链接没用严格 safeUrl（data: 可能进 href）"
 grep -Fq -- 'func sanitizeURL(' internal/store/store.go && ok "后端有 URL 方案校验" || bad "后端没挡 javascript:（直接打 API 可绕过前端）"
 
 # ---------- P2-10：安全响应头 + CSRF ----------

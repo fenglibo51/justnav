@@ -4052,6 +4052,21 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     return "";
   }
 
+  // <img src> 专用：除上面那些，再放行 data:image/*。
+  // 内置图标库（HD_ICONS）是前端现算的 data:image/svg+xml，走 safeUrl 会被清成空串 →
+  // 编辑弹窗里预览框和「常用（离线内置）」整片裂图（2026-11-29 修）。
+  // 只认图片类型：data:text/html、data:application/* 一律拒。
+  // 不要拿它去填 href / location —— SVG 放进 <img> 不执行脚本，放进链接就是另一回事。
+  var DATA_IMG_RE = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|svg\+xml)[;,]/;
+  function safeImgUrl(u) {
+    var s = safeUrl(u);
+    if (s) return s;
+    var raw = String(u == null ? "" : u).trim();
+    // probe 只用来判定，返回原串 —— data URI 的 base64 部分大小写敏感，不能小写化
+    var probe = raw.replace(/[\u0000-\u0020\u007f]/g, "").toLowerCase();
+    return DATA_IMG_RE.test(probe) ? raw : "";
+  }
+
   function fmtSpeed(bps) {
     bps = bps || 0;
     if (bps < 1024) return { v: String(bps), u: "B/s" };
@@ -6576,7 +6591,7 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     var u = resolveCustomIconUrl(val);
     if (u) {
       prev.style.background = "none";
-      prev.innerHTML = '<img src="' + esc(safeUrl(u)) + '" alt="">';
+      prev.innerHTML = '<img src="' + esc(safeImgUrl(u)) + '" alt="">';
       return;
     }
 
@@ -6591,7 +6606,7 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     }
     function showImg(src) {
       prev.style.background = "none";
-      prev.innerHTML = '<img src="' + esc(safeUrl(src)) + '" alt="">';
+      prev.innerHTML = '<img src="' + esc(safeImgUrl(src)) + '" alt="">';
     }
     var siteUrl = (document.getElementById("fIn").value || "").trim() ||
                   (document.getElementById("fOut").value || "").trim();
@@ -6628,10 +6643,12 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     // tip 由调用方传，但里面可能夹搜索词；it.value / it.label / it.url 来自
     // 图标库的 metadata.json（jsdelivr 上的外部 JSON）—— 一律按不可信处理。
     // it.url 还要先过 safeUrl()，挡住 javascript: / data: 这类伪协议。
+    // 但安全头那轮之后 safeUrl 连 data:image 也一并清掉了，内置图标因此整片裂图，
+    // 所以 <img src> 改走 safeImgUrl()：伪协议照挡，data:image/* 放行。
     var html = tip ? '<div class="hd-tip">' + esc(tip) + '</div>' : "";
     items.forEach(function (it) {
       html += '<button type="button" data-icon="' + esc(it.value) + '" title="' + esc(it.label || it.value) +
-        '"><img src="' + esc(safeUrl(it.url)) + '" alt="" loading="lazy"></button>';
+        '"><img src="' + esc(safeImgUrl(it.url)) + '" alt="" loading="lazy"></button>';
     });
     if (!items.length) html += '<div class="hd-more">没有匹配的图标，换个关键词试试（英文名更准）</div>';
     gal.innerHTML = html;
