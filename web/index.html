@@ -1388,6 +1388,10 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
 }
 .ck-wx .ck-temp{font-size:24px;font-weight:600;opacity:1;font-variant-numeric:tabular-nums}
 .clockcard.no-wx .ck-wx{display:none}
+/* 上游暂时拉不到、但手里有上一次的数据：保留数字，只把天气行压淡一点，
+   表示「这是旧的」。别整块藏起来 —— 藏起来用户会以为坏了（2026-12-04） */
+.clockcard.wx-stale .ck-wx{opacity:.55}
+.clockcard.wx-stale .ck-wx::after{content:" · 更新失败"; font-size:11px; opacity:.8}
 
 @media (max-width:860px){
   .clockcard{display:none}   /* 手机上这块会压住卡片，直接不显示 */
@@ -5172,12 +5176,22 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
   }
 
   var ckWxTimer = null;
+  // 曾经成功拉到过天气没有。失败时用它决定「保留旧数据」还是「整块藏起来」（2026-12-04）
+  var ckWxOK = false;
   function loadWeather() {
     if (!LIVE) return Promise.resolve();
     return api("/api/weather")
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        if (!j.ok) { ckCard.classList.add("no-wx"); return; }
+        if (!j.ok) {
+          // ★ 以前这里无条件 add("no-wx") → 天气行整块消失。
+          //   上游抖一下（TWC 限流 / 中国天气网超时，后端还有 30 分钟熔断）用户就看到
+          //   「天气没了」，刷新页又好了。现在：成功过一次就保留上一次的数字，
+          //   只标一下「旧了」；从没成功过（新装 / 没配城市）才整块藏。
+          if (!ckWxOK) ckCard.classList.add("no-wx");
+          else ckCard.classList.add("wx-stale");
+          return;
+        }
         var w = j.weather;
         var cityEl = document.getElementById("ckCity");
         if (cityEl) cityEl.textContent = w.city || "";
@@ -5199,11 +5213,17 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
           hlEl.style.display = hasHL ? "" : "none";
         }
         document.getElementById("ckIcon").innerHTML = wxIcon(w.code);
-        ckCard.classList.remove("no-wx");
+        ckCard.classList.remove("no-wx", "wx-stale");
+        ckWxOK = true;
         ckWxAt = Date.now();
         scheduleWeather();
       })
-      .catch(function () { ckCard.classList.add("no-wx"); scheduleWeather(); });
+      .catch(function () {
+        // 网络抖动同理：有旧数据就留着，别整块消失
+        if (!ckWxOK) ckCard.classList.add("no-wx");
+        else ckCard.classList.add("wx-stale");
+        scheduleWeather();
+      });
   }
 
   /* 天气多久拉一次。

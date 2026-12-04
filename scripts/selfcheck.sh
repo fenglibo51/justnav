@@ -256,6 +256,13 @@ grep -Fq -- 'func (m *Manager) DeleteCustomWall' internal/wallpaper/custom_walls
 grep -Fq -- '10 * 1024 * 1024' web/index.html && bad "前端还在拦 10MB" || ok "前端不再拦 10MB"
 grep -Fq -- '100<<20' internal/api/api.go && ok "后端上限 100MB" || bad "后端上限还是旧的 10MB"
 
+# ---------- 天气拉取失败不再清空已有数据（2026-12-04） ----------
+need 'var ckWxOK = false;' "记着「天气成功过一次没有」"
+need 'if (!ckWxOK) ckCard.classList.add("no-wx");' "失败时：只有从没成功过才整块藏"
+need 'wx-stale' "失败但有旧数据时标成「旧了」，不隐藏"
+grep -Fq -- '.clockcard.wx-stale .ck-wx{opacity:.55}' web/index.html \
+  && ok "旧数据只是压淡，看得出来不是实时" || bad "旧数据没有视觉区分"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"
