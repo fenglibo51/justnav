@@ -1506,6 +1506,10 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
 /* ---------- 主题选择器 ---------- */
 .themepop{
   position:absolute;top:64px;right:14px;z-index:70;width:262px;
+  /* 设置项越来越多（壁纸/字体/卡片/维护/账号），面板必须能在视口内滚动 ——
+     原来没有 max-height，内容一长就顶出屏幕，下半截点都点不到（2026-12-04） */
+  max-height:calc(100dvh - 84px);overflow-y:auto;overscroll-behavior:contain;
+  scrollbar-width:thin;
   border-radius:var(--radius-lg);padding:8px;
   background:var(--glass-3);border:1px solid var(--line-2);
   backdrop-filter:blur(calc(var(--blur) + 6px)) saturate(var(--sat));
@@ -1576,8 +1580,12 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
      → 面板（连同它的 ::before「桥」）一起消失 → 鼠标下方没有元素
      → 面板再也回不来。用伪元素做桥救不了，因为桥本身属于被隐藏的元素。
      所以这里紧贴按钮，视觉间隔靠面板自身的 padding-top 造。 */
-  position:absolute;top:100%;left:50%;transform:translateX(-50%);
-  display:none;z-index:40;width:310px;max-height:280px;overflow-y:auto;overflow-x:hidden;
+  /* ★ 2026-12-04：原来 left:50% + translateX(-50%) 相对按钮居中，
+     而这个按钮在右上角的设置面板里 —— 310px 宽的面板有一半直接超出视口右边被裁。
+     改成右对齐按钮右边缘，并限制最大宽度不超过视口。 */
+  position:absolute;top:100%;right:0;left:auto;transform:none;
+  display:none;z-index:40;width:310px;max-width:calc(100vw - 24px);
+  max-height:280px;overflow-y:auto;overflow-x:hidden;
   background:#fff;border-radius:12px;padding:12px 7px 7px;
   box-shadow:0 14px 38px rgba(16,20,32,.24),0 1px 3px rgba(16,20,32,.12);
   border:1px solid rgba(16,20,32,.08);
@@ -2711,9 +2719,6 @@ html:not([data-wall="none"]) .dlg-in:focus{
       <div class="tp-h">下方卡片</div>
       <!-- 勾选控制显示，↑↓ 调上下顺序（顺序 = 右侧栏从上往下的排布） -->
       <div class="wg-list" id="wgList"></div>
-      <div class="tp-h">分组顺序</div>
-      <!-- 侧栏长按进整理模式是另一条路（点 ↑↓）；这里是给「不进模式也能调」用的 -->
-      <div class="wg-list" id="grpOrder"></div>
       <div class="tp-h">维护</div>
       <div class="wall-acts">
         <button class="wall-btn" id="btnCleanIcons" title="删掉没有任何卡片引用的自己上传的图标">清理无用图标</button>
@@ -3433,64 +3438,6 @@ html:not([data-wall="none"]) .dlg-in:focus{
     box.innerHTML = h;
   }
 
-  /* 分组顺序（2026-12-04）：侧栏分组从上到下的排序。
-     数据源就是 DATA 的顺序（后端 groups 数组的顺序），点↑↓ 换位置后
-     PUT /api/groups/order 落盘，再 reloadData() 让侧栏和内容区一起重排。 */
-  function paintGrpOrder() {
-    var box = document.getElementById("grpOrder");
-    if (!box) return;
-    var gs = (DATA || []).map(function (x) { return x.g; });
-    if (!gs.length) {
-      box.innerHTML = '<div class="wall-meta">还没有分组</div>';
-      return;
-    }
-    var h = "";
-    gs.forEach(function (g, i) {
-      var cnt = ((DATA[i] && DATA[i].items) || []).length;
-      // 「未分组」不是真实分组（后端 Groups 里没有它），调不动 —— 箭头直接禁掉，
-      // 别做成能点但没反应的假按钮
-      var fixed = (g === "");
-      // data-g 里放转义后的名字；读回来走 dataset.g（浏览器会自动还原实体）
-      h += '<div class="wg-li">' +
-        '<span class="wg-li-t" style="cursor:default">' +
-        '<span class="wg-li-nm">' + esc(g || "未分组") + '</span>' +
-        '<span style="font-size:11px;color:var(--faint);margin-left:6px">' + cnt + '</span>' +
-        '</span>' +
-        '<span class="wg-li-ord">' +
-        '<button type="button" class="wg-li-up" data-g="' + esc(g) + '" data-dir="-1" title="' +
-        (fixed ? "「未分组」是兜底分组，不参与排序" : "上移") + '"' +
-        ((fixed || i === 0) ? " disabled" : "") + '>↑</button>' +
-        '<button type="button" class="wg-li-dn" data-g="' + esc(g) + '" data-dir="1" title="' +
-        (fixed ? "「未分组」是兜底分组，不参与排序" : "下移") + '"' +
-        ((fixed || i === gs.length - 1) ? " disabled" : "") + '>↓</button>' +
-        '</span></div>';
-    });
-    box.innerHTML = h;
-  }
-  (function bindGrpOrder() {
-    var box = document.getElementById("grpOrder");
-    if (!box) return;
-    box.addEventListener("click", function (e) {
-      var b = e.target.closest("button[data-dir]");
-      if (!b || b.disabled) return;
-      var g = b.dataset.g, dir = Number(b.dataset.dir) || 0;
-      var gs = (DATA || []).map(function (x) { return x.g; });
-      var i = gs.indexOf(g);
-      var j = i + dir;
-      if (i < 0 || j < 0 || j >= gs.length) return;
-      var tmp = gs[i]; gs[i] = gs[j]; gs[j] = tmp;
-      if (!LIVE) { paintGrpOrder(); return; }
-      api("/api/groups/order", { method: "PUT", body: JSON.stringify({ groups: gs }) })
-        .then(function (r) { return r.json(); })
-        .then(function (j2) {
-          if (!j2.ok) { toast(j2.error || "保存顺序失败"); return; }
-          reloadData();
-          setTimeout(paintGrpOrder, 300);
-        })
-        .catch(function () { toast("保存顺序失败"); });
-    });
-  })();
-
   // 存盘：立即生效（本地先改），后端回包以服务端为准（白名单过滤过）
   function saveWidgets(list) {
     SET.widgets = list;
@@ -3545,7 +3492,7 @@ html:not([data-wall="none"]) .dlg-in:focus{
     var open = themepop.classList.contains("open");
     var next = (typeof force === "boolean") ? force : !open;
     themepop.classList.toggle("open", next);
-    if (next) { paintWgList(); paintGrpOrder(); }   // 打开时把「下方卡片」和分组顺序同步上
+    if (next) paintWgList();   // 打开时把「下方卡片」的排布同步上
     if (next && typeof paintHidden === "function") paintHidden();
   }
   document.getElementById("btnTheme").addEventListener("click", function (e) { e.stopPropagation(); toggleThemePop(); });
@@ -7816,10 +7763,22 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     }
 
     if (act === "del") {
-      var n = 0;
+      var n = 0, hidN = 0;
       (DATA || []).forEach(function (s) { if (s.g === g) n += s.items.length; });
+      // ★ 隐藏区的条目也算这个分组的（2026-12-04）
+      //   原来只数 DATA，隐藏的卡片不进去 —— 侧栏显示「0 个」，后端却说「里面有 8 个」，
+      //   用户一脸问号：看不见的卡片凭什么拦着不让删。
+      (HIDDEN || []).forEach(function (it) {
+        if (String(it.group || "未分组") === g) hidN++;
+      });
+      var total = n + hidN;
+      // 迁移目标默认给第一个「别的分组」，不再默认填「未分组」——
+      // 删的就是未分组时默认值等于它自己，等于没迁移
+      var cands = (DATA || []).map(function (x) { return x.g; })
+        .filter(function (x) { return x && x !== g; });
+      var defTarget = cands[0] || "";
 
-      if (n === 0) {
+      if (total === 0) {
         openDlg({
           title: "删除分组「" + g + "」",
           hint: "这个分组是空的，删除后不可恢复。",
@@ -7837,9 +7796,12 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
         });
       } else {
         openDlg({
-          title: "「" + g + "」里有 " + n + " 个条目",
-          value: "未分组",
-          hint: "这些条目会被迁移到你填的分组（不存在会自动创建）。条目不会丢。",
+          title: "「" + g + "」里有 " + total + " 个条目",
+          value: defTarget,
+          placeholder: "填一个分组名，比如 " + (defTarget || "影音媒体"),
+          hint: (hidN ? "其中 " + hidN + " 个在隐藏区（页面上看不到），会一起挪。\n" : "") +
+                "下面填迁移目标：已有分组 " + (cands.length ? cands.join(" / ") : "（暂无其它分组）") +
+                "；也可以填新名字，会自动创建。条目不会丢。",
           onOk: function (v) {
             if (!v) { toast("请填写迁移目标"); return; }
             api("/api/groups?name=" + encodeURIComponent(g) + "&moveTo=" + encodeURIComponent(v),

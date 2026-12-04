@@ -168,8 +168,9 @@ fi
 need 'data-act="stat"' "通断状态开关在 g-acts 里（跟换图标/改名/删除同造型）"
 grep -Fq -- '.app.side-min .nav-i > span' web/index.html && ok "侧栏收起时操作按钮整排隐藏（含状态开关）" || bad "侧栏收起没藏操作按钮"
 need 'if (iconPopEl.classList.contains("open") && ipTarget === g)' "图标弹窗再点同一按钮能收回"
-need 'id="grpOrder"' "设置里有分组顺序"
-need '"/api/groups/order"' "分组顺序会 PUT 到后端"
+# 设置里的「分组顺序」已删（2026-12-04）：整理模式里点 ↑↓ 就是唯一入口，别两套并存
+grep -Fq -- 'id="grpOrder"' web/index.html && bad "设置里又出现「分组顺序」了（跟整理模式的 ↑↓ 重复）" || ok "设置里没有重复的分组排序入口"
+need '"/api/groups/order"' "调整顺序会 PUT 到后端"
 need 'function groupStatOn' "分组级状态开关"
 need 'data-nostat="1"' "关掉的分组标记到 section 上"
 need '"未配外网"' "外网模式下没填外网的条目单独标出"
@@ -234,6 +235,13 @@ grep -Fq -- 'if strings.TrimSpace(d.Items[i].Group) == ""' internal/store/store.
   && ok "加载时把空分组归一化成「未分组」并补进 Groups" || bad "空分组没归一化：会出现删不掉的幽灵「未分组」"
 grep -Fq -- 'TestLoadNormalizesEmptyGroup' internal/store/store_test.go \
   && ok "有单测覆盖空分组归一化" || bad "缺空分组归一化的单测"
+
+# ---------- 设置面板 / 悬停面板 / 删除分组（2026-12-04 第四轮） ----------
+need 'max-height:calc(100dvh - 84px);overflow-y:auto' "设置面板能上下滚动（内容再长也不出屏）"
+need 'right:0;left:auto;transform:none' "悬停缩略图面板右对齐，不超出视口"
+need 'max-width:calc(100vw - 24px)' "悬停面板最宽不超过视口"
+need '(HIDDEN || []).forEach' "删除分组时把隐藏条目也算进去（否则侧栏 0 个、后端 8 个）"
+need 'defTarget' "迁移目标默认给别的分组（不再默认填「未分组」自己）"
 
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
@@ -669,7 +677,11 @@ grep -Fq -- 'function paintWallThumbs' "$WEB" && ok "缩略图渲染函数存在
 grep -Fq -- 'it.dataset.i == null' "$WEB" && ok "点缩略图能切到那一张" || bad "缩略图点了没反应"
 
 echo "== 3.30 壁纸面板 hover 死区 + 日期重复（2026-11-19）"
-grep -Fq -- 'position:absolute;top:100%;left:50%;transform:translateX(-50%);' "$WEB" && ok "缩略图面板紧贴按钮（top:100%，不留 hover 死区）" || bad "面板和按钮之间有间隙，鼠标下移会消失"
+# 2026-12-04：定位从「居中」改成「右对齐」了（居中会被右上角裁掉一半），
+# 但 top:100% 这条（不留 hover 死区）必须保留，所以只盯 top:100%。
+grep -Fq -- 'top:100%;right:0;left:auto;transform:none;' "$WEB" \
+  && ok "缩略图面板紧贴按钮（top:100%，不留 hover 死区）+ 右对齐不出屏" \
+  || bad "面板定位被改了：要么留了 hover 死区，要么溢出屏幕"
 grep -Eq '^\s*\.wall-thumbs\{' "$WEB" && ok "缩略图面板样式规则存在" || bad "面板样式丢了"
 grep -Fq -- '.test(_t)' "$WEB" && ok "壁纸元信息按 8 位日期判断，不重复打印日期" || bad "日期会印两遍「20261117 · 2026-11-17」"
 
@@ -874,7 +886,7 @@ need '{ k: "downloads"' "卡片列表有下载"
 need 'class="wg-li-up"' "每张卡有上移箭头"
 need 'class="wg-li-dn"' "每张卡有下移箭头"
 need 'function paintWgList' "列表选中态同步函数"
-need 'if (next) { paintWgList(); paintGrpOrder(); }' "打开设置时同步排布 + 分组顺序"
+need 'if (next) paintWgList();' "打开设置时同步「下方卡片」排布"
 need 'body: JSON.stringify({ widgets: list })' "提交整个有序数组（单个 key 存不下多卡片）"
 need 'function saveWidgets' "排布改动立即存盘"
 need 'var lastWgKeys = []' "多卡渲染状态"
