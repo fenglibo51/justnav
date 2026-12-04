@@ -242,6 +242,22 @@ func (s *Store) Load() error {
 	if d.Settings.EngineID == "" {
 		d.Settings.EngineID = d.Settings.Engines[0].ID
 	}
+	// ★ 条目落到空分组 = 「未分组」，而且必须同时出现在 Groups 里。
+	//   老数据（早期版本 / 手工导入 / Docker 收录时没带 nav.group）会留下 group=""，
+	//   前端拿 it.group || "未分组" 兜底显示 —— 但后端 Groups 里没这个名字，于是：
+	//     · 侧栏出现一个「未分组」，点删除 → 后端说「分组不存在」
+	//     · 下次加载又冒出来（因为条目还是空 group）→ 看起来就是「删了又回来」
+	//   这里统一归一化，并保证 Groups 里确实有它（2026-12-04）
+	needDefault := false
+	for i := range d.Items {
+		if strings.TrimSpace(d.Items[i].Group) == "" {
+			d.Items[i].Group = DefaultGroup
+			needDefault = true
+		}
+	}
+	if needDefault && !contains(d.Groups, DefaultGroup) {
+		d.Groups = append(d.Groups, DefaultGroup)
+	}
 	s.data = d
 	return nil
 }

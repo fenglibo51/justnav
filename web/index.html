@@ -3738,7 +3738,11 @@ html:not([data-wall="none"]) .dlg-in:focus{
       '" role="button" tabindex="0" data-g="' + esc(id) + '" aria-selected="' +
       (state.group === id ? "true" : "false") + '">' + svg(ic) +
       '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
-      esc(label) + '</span><span class="n">' + n + '</span>' + acts + '</div>';
+      esc(label) + '</span>' +
+      // 整理模式里不渲染数量：CSS 的 visibility 会被
+      // body.drag-mode .nav-i:hover .n{visibility:visible} 抢回去（特异性打平且在后），
+      // 数字就夹在 ↑↓ 中间。直接不输出最省事，也不会有布局残留（2026-12-04）
+      ((inDragMode && editable) ? '' : '<span class="n">' + n + '</span>') + acts + '</div>';
   }
   function buildNav(){
     var html = '<div class="nav-t-row"><span class="t">分组</span>' +
@@ -7821,8 +7825,13 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
           hint: "这个分组是空的，删除后不可恢复。",
           onOk: function () {
             api("/api/groups?name=" + encodeURIComponent(g), { method: "DELETE" })
-              .then(function (r) { return r.json(); })
-              .then(function () { closeDlg(); toast("已删除「" + g + "」"); reloadData(); })
+              // ★ 原来这里 .then(function(){ return r.json(); }) 之后不看状态就 toast「已删除」，
+              //   后端返回「分组不存在」也照样报成功 —— 「未分组」删不掉却提示已删除就是这个（2026-12-04）
+              .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+              .then(function (res) {
+                if (!res.ok) { toast(res.j.error || "删除失败"); return; }
+                closeDlg(); toast("已删除「" + g + "」"); reloadData();
+              })
               .catch(function () { toast("请求失败"); });
           }
         });

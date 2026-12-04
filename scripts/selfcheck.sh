@@ -221,6 +221,20 @@ grep -Fq -- 'if (document.body.classList.contains("drag-mode")) return;' web/ind
 need 'sr.top - mr.top + sy' "右栏上沿把滚动量加回来（否则收起侧栏时整栏往上跳）"
 grep -Fq -- 'mr.height - topPx - 8' web/index.html && ok "右栏高度按 topPx 算（不受滚动影响）" || bad "右栏高度还依赖 sr.top"
 
+# ---------- 整理模式细节 + 「未分组」删除（2026-12-04 第三轮） ----------
+# 数量数字在整理模式里必须【不渲染】—— CSS 的 visibility 会被
+# body.drag-mode .nav-i:hover .n{visibility:visible} 抢回去（特异性打平且在后），
+# 所以改成不输出该元素。只写 CSS 不够，这条盯的就是渲染分支。
+need "((inDragMode && editable) ? '' : '<span class=\"n\">" "整理模式里不渲染数量（否则夹在 ↑↓ 中间）"
+# 删除空分组原来不看响应状态，后端报「分组不存在」也照样 toast「已删除」
+grep -Fq -- 'if (!res.ok) { toast(res.j.error || "删除失败"); return; }' web/index.html \
+  && ok "删除分组会检查响应状态（不再假报成功）" || bad "删除分组又不看响应了：会假报「已删除」"
+# 老数据 group="" → 前端显示「未分组」，后端 Groups 里却没有 → 删不掉、删了又回来
+grep -Fq -- 'if strings.TrimSpace(d.Items[i].Group) == ""' internal/store/store.go \
+  && ok "加载时把空分组归一化成「未分组」并补进 Groups" || bad "空分组没归一化：会出现删不掉的幽灵「未分组」"
+grep -Fq -- 'TestLoadNormalizesEmptyGroup' internal/store/store_test.go \
+  && ok "有单测覆盖空分组归一化" || bad "缺空分组归一化的单测"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"

@@ -584,3 +584,44 @@ func TestConcurrentSaveKeepsAllWrites(t *testing.T) {
 		t.Errorf("%d/%d 轮出现并发保存丢写 —— Save() 的落盘顺序没有串行化", lost, rounds)
 	}
 }
+
+// 老数据里 group="" 的条目：加载时要归一化成「未分组」，并且把它写进 Groups。
+// 否则前端会显示一个后端没有的分组 —— 删不掉、删了下次又冒出来（2026-12-04）
+func TestLoadNormalizesEmptyGroup(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "nav.json")
+	raw := []byte(`{"version":1,"groups":["影音媒体"],"items":[
+		{"id":"a","name":"没分组的","internal":"http://192.168.1.10:8080/","group":""},
+		{"id":"b","name":"有分组的","internal":"http://192.168.1.10:9090/","group":"影音媒体"}
+	]}`)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := New(dir)
+	if err := s.Load(); err != nil {
+		t.Fatal(err)
+	}
+	snap := s.Snapshot()
+	if !contains(snap.Groups, DefaultGroup) {
+		t.Errorf("Groups 里应该有「%s」，实际 %v", DefaultGroup, snap.Groups)
+	}
+	for _, it := range snap.Items {
+		if it.ID == "a" && it.Group != DefaultGroup {
+			t.Errorf("空分组条目应归一化成「%s」，实际 %q", DefaultGroup, it.Group)
+		}
+	}
+	// 归到「未分组」以后它就是一个正常分组：有条目时要求迁移，迁完能删掉
+	if _, err := s.DeleteGroup(DefaultGroup, ""); err == nil {
+		t.Error("组里还有条目时不该直接删掉，应该要求先指定迁移目标")
+	}
+	moved, err := s.DeleteGroup(DefaultGroup, "影音媒体")
+	if err != nil {
+		t.Fatalf("指定迁移目标后应该能删除: %v", err)
+	}
+	if moved != 1 {
+		t.Errorf("应该迁移 1 个条目，实际 %d", moved)
+	}
+	if contains(s.Snapshot().Groups, DefaultGroup) {
+		t.Error("删完不该还在")
+	}
+}
