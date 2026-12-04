@@ -193,29 +193,26 @@ need 'var ckEl = document.getElementById("ckTime")' "时间字号由 alignClock 
 need 'ckEl.style.fontSize = Math.max(48' "字号有上下限（窄屏不撑破）"
 grep -Fq -- 'align-items:flex-end' web/index.html && ok "时钟卡仍保持右对齐（没有改成左对齐）" || bad "时钟卡被改成左对齐了 —— 波哥要的是右对齐+左边缘齐平"
 
-# ---------- 分组长按拖拽 + 右栏不随滚动跑（2026-12-04） ----------
-need 'function bindGroupDrag' "分组长按拖拽"
-need '"grp-dragging"' "拖拽态类"
-need 'grpDragEndAt' "拖完那一下 click 要吞掉（不然顺带切分组）"
-need 'Math.abs(e.clientY - grpDrag.sy0) > 8' "长按期间移动超阈值就取消（不抢滚动）"
-# 第二版：进模式后免长按（跟卡片一致），点「完成」才退出
-need 'setDragMode(true)' "长按分组会进入整理模式"
-need 'grpDragStart(row, pid)' "长按进模式后立刻拿起这一行"
-# 模式内的那条分支是「pointerdown 里发现已有 drag-mode 就直接 grpDragStart」，代码上等价于
-# 一次 grpDragStart 出现在 setDragMode(true) 之前（见 bindGroupDrag 里两处调用）
-grep -Fq -- '进整理模式（卡片和分组共用同一个模式）' web/index.html \
-  && ok "长按会进入整理模式（卡片/分组共用一个模式）" || bad "分组拖拽没进整理模式"
-[ "$(grep -c 'grpDragStart(' web/index.html)" -ge 3 ] \
-  && ok "模式内按住即可拖（不用重复长按）" || bad "模式内还要长按才能拖"
-# 真鼠标的坑：文本选择 / 拖出侧栏会吞事件（2026-12-04 第二轮修）
-need 'user-select:none;-webkit-user-select:none' "分组行禁止选中文字"
-grep -Fq -- 'document.addEventListener("pointermove"' web/index.html \
-  && ok "move/up 挂在 document 上（拖出侧栏也跟手）" || bad "move 还挂在侧栏容器上：拖出边界就断"
-need 'setPointerCapture' "按住时捕获指针"
-need 'grpDragReset' "退出整理模式会清掉分组拖拽态"
-grep -Fq -- 'if (document.body.classList.contains("drag-mode")) return;' web/index.html && ok "整理模式里点分组不切换分组" || bad "整理模式里点分组会切走"
+# ---------- 分组长按进整理模式 + 右栏不随滚动跑（2026-12-04） ----------
+# 第三版：长按进模式后，分组后面出 ↑↓ 点着调顺序（不再用鼠标拖拽 —— 真实鼠标下
+# 文本选择 / 指针出界会把事件吞掉，前两版都在这上面翻车）
+need 'function bindGroupLongPress' "分组长按进入整理模式"
+need 'moveActs' "整理模式里操作按钮换成 ↑↓"
+need 'data-act="up"' "有上移按钮"
+need 'data-act="down"' "有下移按钮"
+need 'body.drag-mode .nav-i .g-acts.grp-move{display:flex}' "整理模式里 ↑↓ 常驻显示（不用悬停）"
+# 项目原有的「整理模式悬停藏操作按钮」必须给 grp-move 开例外，否则 ↑↓ 一悬停就没了
+grep -Fq -- 'body.drag-mode .nav-i:hover .g-acts:not(.grp-move){display:none}' web/index.html \
+  && ok "悬停藏按钮的规则给 ↑↓ 开了例外" || bad "老的悬停藏按钮规则会把 ↑↓ 一起藏掉"
+grep -Fq -- '未分组是兜底分组，不参与排序' web/index.html && ok "未分组的箭头禁用（不做假按钮）" || bad "未分组也能点箭头但没反应"
+need 'function moveGroup' "点 ↑↓ 会换位置"
+need 'moveGroup(g, act === "up" ? -1 : 1)' "groupAction 里接上了 up/down"
+need 'setDragMode(true)' "长按会进整理模式"
+grep -Fq -- 'if (document.body.classList.contains("drag-mode")) return;' web/index.html \
+  && ok "整理模式里点分组不切换分组" || bad "整理模式里点分组会切走"
+# 右栏上沿不能拿 #sections 的实时位置（会随滚动跑）
 need 'sr.top - mr.top + sy' "右栏上沿把滚动量加回来（否则收起侧栏时整栏往上跳）"
-grep -Fq -- 'mr.height - topPx - 8' web/index.html && ok "右栏高度按 topPx 算（不受滚动影响）" || bad "右栏高度还依赖 sr.top（滚动后高度会变）"
+grep -Fq -- 'mr.height - topPx - 8' web/index.html && ok "右栏高度按 topPx 算（不受滚动影响）" || bad "右栏高度还依赖 sr.top"
 
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"

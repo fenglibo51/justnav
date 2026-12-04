@@ -329,6 +329,10 @@ html:not([data-wall="none"]) .g-acts button[data-act="stat"][data-on="1"]{color:
 .nav-i{position:relative}
 .g-acts{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:none;gap:3px}
 .nav-i:hover .g-acts,.nav-i:focus-within .g-acts{display:flex}
+/* 整理模式里的 ↑↓ 常驻显示（不用悬停），否则用户不知道可以点哪里 */
+body.drag-mode .nav-i .g-acts.grp-move{display:flex}
+body.drag-mode .nav-i:hover .n{visibility:visible}
+body.drag-mode .nav-i.grp-moving:hover .n{visibility:hidden}
 .nav-i:hover .n{visibility:hidden}
 .g-acts button{
   width:22px;height:22px;border-radius:6px;cursor:pointer;display:grid;place-items:center;padding:0;
@@ -336,6 +340,9 @@ html:not([data-wall="none"]) .g-acts button[data-act="stat"][data-on="1"]{color:
   transition:color .15s,border-color .15s;
 }
 .g-acts button:hover{color:var(--ink);border-color:var(--line-2)}
+/* 整理模式的 ↑↓：到头的那一头置灰，别让人点了没反应（2026-12-04） */
+.g-acts button:disabled{opacity:.28;cursor:default}
+.g-acts button:disabled:hover{color:var(--muted);border-color:var(--line)}
 .g-acts button[data-act="del"]:hover{color:#d4502f;border-color:rgba(212,80,47,.5)}
 /* 分组长按拖拽（2026-12-04）：拿起的那一行浮起来，其他行平滑让位 */
 .nav-i.grp-drag{
@@ -2232,7 +2239,8 @@ html[data-wall="none"] body.drag-mode #sections .grid.dropzone::after{
 body.drag-mode .sect-h h2::after{content:" · 可拖动";font-weight:500;opacity:.75;font-size:11px}
 body.drag-mode .nav-i{cursor:grab}
 body.drag-mode .nav-i:hover .n{visibility:visible}
-body.drag-mode .nav-i:hover .g-acts{display:none}
+/* 整理模式里悬停也藏操作按钮 —— 但分组顺序的 ↑↓ 例外（2026-12-04） */
+body.drag-mode .nav-i:hover .g-acts:not(.grp-move){display:none}
 
 /* 当前悬停的分类整条点亮 —— 放错分类的代价比好看大得多 */
 .nav-i.drop-hot{
@@ -3691,8 +3699,26 @@ html:not([data-wall="none"]) .dlg-in:focus{
   // 注意：这里用 div[role=button] 而不是 <button> —— 分组项里要放「改名/删除」
   // 两个小按钮，button 嵌套 button 是非法 HTML。
   function navItem(id, ic, label, n, editable) {
+    // 整理模式（长按分组进来）：操作按钮整排换成 ↑↓，点着调顺序 —— 2026-12-04 第三版。
+    // 前两版是「按住拖」，真实鼠标下会被文本选择/指针出界吞事件，波哥要求换成点按钮。
+    var inDragMode = document.body.classList.contains("drag-mode");
+    var gi = -1;
+    if (inDragMode) {
+      for (var di = 0; di < DATA.length; di++) { if (DATA[di].g === id) { gi = di; break; } }
+    }
+    // 「未分组」是兜底分组（后端 Groups 里没有它，提交顺序会被过滤）—— 箭头直接禁用，
+    // 不做「能点但没反应」的假按钮
+    var gFixed = (id === "");
+    var moveActs = editable
+      ? '<span class="g-acts grp-move">' +
+        '<button data-act="up" title="' + (gFixed ? "未分组是兜底分组，不参与排序" : "上移这个分组") + '"' +
+        ((gFixed || gi <= 0) ? " disabled" : "") + '>↑</button>' +
+        '<button data-act="down" title="' + (gFixed ? "未分组是兜底分组，不参与排序" : "下移这个分组") + '"' +
+        ((gFixed || gi < 0 || gi >= DATA.length - 1) ? " disabled" : "") + '>↓</button>' +
+        '</span>'
+      : '';
     var acts = editable
-      ? '<span class="g-acts">' +
+      ? (inDragMode ? moveActs : '<span class="g-acts">' +
         // 通断状态开关：跟换图标/改名/删除同造型同尺寸，hover 才出现
         '<button data-act="stat" data-on="' + (groupStatOn(id) ? "1" : "0") + '" title="' +
         (groupStatOn(id) ? "这个分组在显示通断状态，点击隐藏" : "这个分组没显示通断状态，点击显示") +
@@ -3702,13 +3728,14 @@ html:not([data-wall="none"]) .dlg-in:focus{
         '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/>' +
         '<rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><circle cx="17" cy="17" r="3.4"/></svg></button>' +
         '<button data-act="rename" title="重命名">✎</button>' +
-        '<button data-act="del" title="删除">✕</button></span>'
+        '<button data-act="del" title="删除">✕</button></span>')
       : '';
     // ★ id 和 label 都来自用户建的分组名（手动 / 书签导入 / nav.group 标签），
     //   是不可信输入。id 进 data-g 属性、label 进可见文本，两处都必须转义，
     //   否则分组名叫 <img src=x onerror=...> 就能在侧栏执行任意 JS。
     //   注意 state.group === id 的比较仍用原始值，不能拿转义后的比。
-    return '<div class="nav-i" role="button" tabindex="0" data-g="' + esc(id) + '" aria-selected="' +
+    return '<div class="nav-i' + (inDragMode && editable ? " grp-moving" : '') +
+      '" role="button" tabindex="0" data-g="' + esc(id) + '" aria-selected="' +
       (state.group === id ? "true" : "false") + '">' + svg(ic) +
       '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
       esc(label) + '</span><span class="n">' + n + '</span>' + acts + '</div>';
@@ -3725,10 +3752,8 @@ html:not([data-wall="none"]) .dlg-in:focus{
         // 操作按钮（状态/换图标/改名/删除）在整理模式里也照旧可用
         var act = e.target.closest("[data-act]");
         if (act) { e.stopPropagation(); groupAction(act.dataset.act, b.dataset.g, b); return; }
-        // 整理模式里点分组 = 拖动起点，不能顺带切走分组；
-        // 刚拖完松手补的那一次 click 也要吞掉（2026-12-04）
+        // 整理模式里点分组不切换分组（要调顺序就点后面的 ↑↓）
         if (document.body.classList.contains("drag-mode")) return;
-        if (Date.now() - grpDragEndAt < 400) return;
         select(b.dataset.g);
       });
       b.addEventListener("keydown", function(e){
@@ -6034,10 +6059,8 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     var silent = !!(opts && opts.silent);
     if (!document.body.classList.contains("drag-mode") &&
         !document.querySelector(".picked, .card-ph")) return;
-    // 卡片拖拽有内部状态，交给 dragReset；
-    // 分组拖拽（2026-12-04）也要在这里收 —— 拖到一半点「完成」/ 按 Esc 不能留下浮起的那一行。
+    // 卡片拖拽有内部状态，交给 dragReset
     if (typeof dragReset === "function") dragReset();
-    if (typeof grpDragReset === "function") grpDragReset();
     document.querySelectorAll(".picked").forEach(function (el) { el.classList.remove("picked"); });
     document.querySelectorAll(".card-ph").forEach(function (el) { el.remove(); });
     document.querySelectorAll(".dropzone").forEach(function (el) { el.classList.remove("dropzone"); });
@@ -6473,6 +6496,8 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
   // 拖拽模式下浮一个「完成」按钮 —— 否则用户进到抖动状态后不知道钥匙在哪
   function setDragMode(on) {
     document.body.classList.toggle("drag-mode", !!on);
+    // 侧栏按钮整排要在「4 个操作」和「↑↓」之间切换，必须重建
+    if (typeof buildNav === "function") buildNav();
   }
 
   // opts.keepMode：松手时保留「整理模式」。
@@ -6824,114 +6849,62 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     document.addEventListener("pointercancel", finish);
   })();
 
-  /* 分组长按拖拽排序（2026-12-04）
-     长按 500ms 拿起 → 按住上下拖，实时挪 DOM → 松手提交顺序（复用 commitGroupOrder）。
-     和卡片整理模式是同一套「长按拿起」手感，但互不干扰：
-     分组排序只动侧栏顺序，不进入卡片整理模式。
-     长按期间手指移动超过 8px 就当用户想滚动/点别的，取消长按。 */
-  var grpDragEndAt = 0;
-  /* 分组拖拽排序（2026-12-04 第二版）
-     第一版是「长按 → 只拖这一下 → 松手就结束」，波哥指出不对：
-     应该跟卡片一样，长按进入【整理模式】后，按住任意分组就能拖，点「完成」才退出。
-     所以现在复用卡片那套 body.drag-mode：
-       · 长按 500ms → setDragMode(true) + 立刻拿起这一行
-       · 已经在 drag-mode 里 → pointerdown 直接拿起，不用再长按
-       · 松手只提交顺序（commitGroupOrder），模式保留
-       · 退出统一走「完成」按钮 / Esc（exitDragMode 会顺手清分组拖拽态） */
-  var grpDrag = { el: null, active: false, holdT: 0, sy0: 0, sx0: 0, pid: 0 };
-  function grpDragStart(row, pid) {
-    grpDrag.active = true;
-    grpDrag.el = row;
-    grpDrag.pid = pid || 0;
-    row.classList.add("grp-drag");
-    document.body.classList.add("grp-dragging");
-    // 抓住指针：拖出侧栏也一样收得到 move/up（真实鼠标很容易划出边界）
-    if (pid && row.setPointerCapture) {
-      try { row.setPointerCapture(pid); } catch (e) {}
-    }
-    if (navigator.vibrate) { try { navigator.vibrate(10); } catch (err) {} }
-  }
-  function grpDragReset() {
-    if (grpDrag.holdT) { clearTimeout(grpDrag.holdT); grpDrag.holdT = 0; }
-    if (grpDrag.el) {
-      if (grpDrag.pid && grpDrag.el.releasePointerCapture) {
-        try { grpDrag.el.releasePointerCapture(grpDrag.pid); } catch (e) {}
-      }
-      grpDrag.el.classList.remove("grp-drag");
-    }
-    grpDrag.el = null;
-    grpDrag.pid = 0;
-    grpDrag.active = false;
-    document.body.classList.remove("grp-dragging");
-  }
-  (function bindGroupDrag() {
+  /* 分组长按 500ms 进入整理模式（2026-12-04 第三版）
+     前两版是「长按后按住拖动」，真实鼠标下会被文本选择 / 指针划出侧栏吞掉事件，
+     波哥要求改成：进模式后每个分组后面出 ↑↓，点着调顺序。
+     所以这里只负责「长按进模式」，拖动那套逻辑整块删掉了。 */
+  (function bindGroupLongPress() {
     var box = document.getElementById("navGroups");
     if (!box) return;
-
+    var holdT = 0, sy0 = 0, sx0 = 0;
     box.addEventListener("pointerdown", function (e) {
       if (!LIVE) return;
-      if (e.button) return;                       // 只认左键 / 触摸
+      if (e.button) return;
       var row = e.target.closest(".nav-i");
       if (!row || e.target.closest(".g-acts")) return;
-      if (row.dataset.g === "__all") return;      // 「全部服务」不是真分组
-      grpDrag.sy0 = e.clientY;
-      grpDrag.sx0 = e.clientX;
-
-      // 已经在整理模式：按住就能拖，不用长按（跟卡片一致）
-      if (document.body.classList.contains("drag-mode")) {
-        // 阻止浏览器开始原生文本选择 —— 选中文字以后鼠标事件会被它吃掉，
-        // 表现就是「松过一次手之后就再也拖不动了」（2026-12-04 修）
-        if (e.cancelable) e.preventDefault();
-        grpDragStart(row, e.pointerId);
-        return;
-      }
-      if (grpDrag.holdT) clearTimeout(grpDrag.holdT);
-      var pid = e.pointerId;
-      grpDrag.holdT = setTimeout(function () {
-        grpDrag.holdT = 0;
-        setDragMode(true);       // 进整理模式（卡片和分组共用同一个模式）
-        grpDragStart(row, pid);
+      if (row.dataset.g === "__all") return;
+      if (document.body.classList.contains("drag-mode")) return;  // 已在模式里，点 ↑↓ 就行
+      sy0 = e.clientY; sx0 = e.clientX;
+      if (holdT) clearTimeout(holdT);
+      holdT = setTimeout(function () {
+        holdT = 0;
+        setDragMode(true);
+        if (navigator.vibrate) { try { navigator.vibrate(10); } catch (err) {} }
+        toast("整理模式：点分组后面的 ↑↓ 调整顺序，点「完成」退出");
       }, 500);
     });
-
-    // move / up 挂在 document 上：拖出侧栏、甚至拖到内容区上方也要跟手
-    document.addEventListener("pointermove", function (e) {
-      if (!grpDrag.active) {
-        // 长按还没成立时移动超过阈值 = 想滚列表，撤销长按
-        if (grpDrag.holdT &&
-            (Math.abs(e.clientY - grpDrag.sy0) > 8 || Math.abs(e.clientX - grpDrag.sx0) > 8)) {
-          clearTimeout(grpDrag.holdT);
-          grpDrag.holdT = 0;
-        }
-        return;
+    box.addEventListener("pointermove", function (e) {
+      if (!holdT) return;
+      // 长按期间划动 = 想滚列表，撤销
+      if (Math.abs(e.clientY - sy0) > 8 || Math.abs(e.clientX - sx0) > 8) {
+        clearTimeout(holdT); holdT = 0;
       }
-      if (e.cancelable) e.preventDefault();
-      var rows = [].slice.call(box.querySelectorAll(".nav-i")).filter(function (r) {
-        return r !== grpDrag.el && r.dataset.g !== "__all";
-      });
-      var before = null;
-      for (var i = 0; i < rows.length; i++) {
-        var r = rows[i].getBoundingClientRect();
-        if (e.clientY < r.top + r.height / 2) { before = rows[i]; break; }
-      }
-      if (before) {
-        if (before !== grpDrag.el.nextSibling) box.insertBefore(grpDrag.el, before);
-      } else if (box.lastElementChild !== grpDrag.el) {
-        box.appendChild(grpDrag.el);
-      }
-    }, { passive: false });
-
-    function finish() {
-      if (grpDrag.holdT) { clearTimeout(grpDrag.holdT); grpDrag.holdT = 0; }
-      if (!grpDrag.active) return;
-      grpDragReset();
-      // 松手补的那次 click 别顺带切分组；模式本身保留（点「完成」才退）
-      grpDragEndAt = Date.now();
-      commitGroupOrder();
-    }
-    document.addEventListener("pointerup", finish);
-    document.addEventListener("pointercancel", finish);
+    });
+    ["pointerup", "pointercancel"].forEach(function (ev) {
+      box.addEventListener(ev, function () { if (holdT) { clearTimeout(holdT); holdT = 0; } });
+    });
+    window.addEventListener("pointerup", function () { if (holdT) { clearTimeout(holdT); holdT = 0; } });
   })();
+
+  /* 整理模式里点 ↑↓ 调分组顺序（2026-12-04 第三版）
+     换位置后直接 PUT，再 reloadData() —— 内容区按新 groups 顺序重排，
+     所以「分组后面的卡片跟着一起动」是自动的。整理模式保持不动。 */
+  function moveGroup(g, dir) {
+    var gs = (DATA || []).map(function (x) { return x.g; });
+    var i = gs.indexOf(g);
+    var j = i + dir;
+    if (i < 0 || j < 0 || j >= gs.length) return;
+    var tmp = gs[i]; gs[i] = gs[j]; gs[j] = tmp;
+    if (!LIVE) { return; }
+    api("/api/groups/order", { method: "PUT", body: JSON.stringify({ groups: gs }) })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (!res.ok) { toast(res.error || "调整失败"); return; }
+        // 保持整理模式：reloadData 会重建侧栏和内容区，模式类挂在 body 上不受影响
+        reloadData();
+      })
+      .catch(function () { toast("调整失败"); });
+  }
 
   function commitGroupOrder() {
     var order = [...document.querySelectorAll("#navGroups .nav-i")]
@@ -7831,6 +7804,7 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
 
   function groupAction(act, g, el) {
     if (!LIVE) { toast("离线演示模式，分类不能改"); return; }
+    if (act === "up" || act === "down") { moveGroup(g, act === "up" ? -1 : 1); return; }
     if (act === "stat") { toggleGroupStat(g); return; }
     if (act === "icon") { openIconPop(g, el); return; }
 
