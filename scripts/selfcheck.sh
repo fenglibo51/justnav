@@ -197,7 +197,18 @@ grep -Fq -- 'align-items:flex-end' web/index.html && ok "时钟卡仍保持右�
 need 'function bindGroupDrag' "分组长按拖拽"
 need '"grp-dragging"' "拖拽态类"
 need 'grpDragEndAt' "拖完那一下 click 要吞掉（不然顺带切分组）"
-need 'Math.abs(e.clientY - sy0) > 8' "长按期间移动超阈值就取消（不抢滚动）"
+need 'Math.abs(e.clientY - grpDrag.sy0) > 8' "长按期间移动超阈值就取消（不抢滚动）"
+# 第二版：进模式后免长按（跟卡片一致），点「完成」才退出
+need 'setDragMode(true)' "长按分组会进入整理模式"
+need 'grpDragStart(row);' "长按进模式后立刻拿起这一行"
+# 模式内的那条分支是「pointerdown 里发现已有 drag-mode 就直接 grpDragStart」，代码上等价于
+# 一次 grpDragStart 出现在 setDragMode(true) 之前（见 bindGroupDrag 里两处调用）
+grep -Fq -- '进整理模式（卡片和分组共用同一个模式）' web/index.html \
+  && ok "长按会进入整理模式（卡片/分组共用一个模式）" || bad "分组拖拽没进整理模式"
+[ "$(grep -c 'grpDragStart(row);' web/index.html)" -ge 2 ] \
+  && ok "模式内按住即可拖（不用重复长按）" || bad "模式内还要长按才能拖"
+need 'grpDragReset' "退出整理模式会清掉分组拖拽态"
+grep -Fq -- 'if (document.body.classList.contains("drag-mode")) return;' web/index.html && ok "整理模式里点分组不切换分组" || bad "整理模式里点分组会切走"
 need 'sr.top - mr.top + sy' "右栏上沿把滚动量加回来（否则收起侧栏时整栏往上跳）"
 grep -Fq -- 'mr.height - topPx - 8' web/index.html && ok "右栏高度按 topPx 算（不受滚动影响）" || bad "右栏高度还依赖 sr.top（滚动后高度会变）"
 

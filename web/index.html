@@ -3718,8 +3718,13 @@ html:not([data-wall="none"]) .dlg-in:focus{
 
     elNav.querySelectorAll(".nav-i").forEach(function(b){
       b.addEventListener("click", function(e){
+        // 操作按钮（状态/换图标/改名/删除）在整理模式里也照旧可用
         var act = e.target.closest("[data-act]");
         if (act) { e.stopPropagation(); groupAction(act.dataset.act, b.dataset.g, b); return; }
+        // 整理模式里点分组 = 拖动起点，不能顺带切走分组；
+        // 刚拖完松手补的那一次 click 也要吞掉（2026-12-04）
+        if (document.body.classList.contains("drag-mode")) return;
+        if (Date.now() - grpDragEndAt < 400) return;
         select(b.dataset.g);
       });
       b.addEventListener("keydown", function(e){
@@ -6025,9 +6030,10 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     var silent = !!(opts && opts.silent);
     if (!document.body.classList.contains("drag-mode") &&
         !document.querySelector(".picked, .card-ph")) return;
-    // 卡片拖拽有内部状态，交给 dragReset；分组拖拽的状态在 IIFE 里，
-    // 这里清视觉，它下次 pointermove 会因为 idle 自己重置。
+    // 卡片拖拽有内部状态，交给 dragReset；
+    // 分组拖拽（2026-12-04）也要在这里收 —— 拖到一半点「完成」/ 按 Esc 不能留下浮起的那一行。
     if (typeof dragReset === "function") dragReset();
+    if (typeof grpDragReset === "function") grpDragReset();
     document.querySelectorAll(".picked").forEach(function (el) { el.classList.remove("picked"); });
     document.querySelectorAll(".card-ph").forEach(function (el) { el.remove(); });
     document.querySelectorAll(".dropzone").forEach(function (el) { el.classList.remove("dropzone"); });
@@ -6820,59 +6826,83 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
      分组排序只动侧栏顺序，不进入卡片整理模式。
      长按期间手指移动超过 8px 就当用户想滚动/点别的，取消长按。 */
   var grpDragEndAt = 0;
+  /* 分组拖拽排序（2026-12-04 第二版）
+     第一版是「长按 → 只拖这一下 → 松手就结束」，波哥指出不对：
+     应该跟卡片一样，长按进入【整理模式】后，按住任意分组就能拖，点「完成」才退出。
+     所以现在复用卡片那套 body.drag-mode：
+       · 长按 500ms → setDragMode(true) + 立刻拿起这一行
+       · 已经在 drag-mode 里 → pointerdown 直接拿起，不用再长按
+       · 松手只提交顺序（commitGroupOrder），模式保留
+       · 退出统一走「完成」按钮 / Esc（exitDragMode 会顺手清分组拖拽态） */
+  var grpDrag = { el: null, active: false, holdT: 0, sy0: 0, sx0: 0 };
+  function grpDragStart(row) {
+    grpDrag.active = true;
+    grpDrag.el = row;
+    row.classList.add("grp-drag");
+    document.body.classList.add("grp-dragging");
+    if (navigator.vibrate) { try { navigator.vibrate(10); } catch (err) {} }
+  }
+  function grpDragReset() {
+    if (grpDrag.holdT) { clearTimeout(grpDrag.holdT); grpDrag.holdT = 0; }
+    if (grpDrag.el) grpDrag.el.classList.remove("grp-drag");
+    grpDrag.el = null;
+    grpDrag.active = false;
+    document.body.classList.remove("grp-dragging");
+  }
   (function bindGroupDrag() {
     var box = document.getElementById("navGroups");
     if (!box) return;
-    var holdT = 0, dragEl = null, sy0 = 0, sx0 = 0, active = false;
-
-    function abortHold() { clearTimeout(holdT); holdT = 0; }
 
     box.addEventListener("pointerdown", function (e) {
       if (!LIVE) return;
       if (e.button) return;                       // 只认左键 / 触摸
       var row = e.target.closest(".nav-i");
       if (!row || e.target.closest(".g-acts")) return;
-      if (row.dataset.g === "__all") return;      // 「全部服务」不是真分组，不参与排序
-      abortHold();
-      sy0 = e.clientY; sx0 = e.clientX;
-      holdT = setTimeout(function () {
-        holdT = 0;
-        active = true;
-        dragEl = row;
-        row.classList.add("grp-drag");
-        document.body.classList.add("grp-dragging");
-        if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) {} }
-        toast("拖动调整分组顺序，松手保存");
+      if (row.dataset.g === "__all") return;      // 「全部服务」不是真分组
+      grpDrag.sy0 = e.clientY;
+      grpDrag.sx0 = e.clientX;
+
+      // 已经在整理模式：按住就能拖，不用长按（跟卡片一致）
+      if (document.body.classList.contains("drag-mode")) {
+        grpDragStart(row);
+        return;
+      }
+      if (grpDrag.holdT) clearTimeout(grpDrag.holdT);
+      grpDrag.holdT = setTimeout(function () {
+        grpDrag.holdT = 0;
+        setDragMode(true);       // 进整理模式（卡片和分组共用同一个模式）
+        grpDragStart(row);
       }, 500);
     });
 
     box.addEventListener("pointermove", function (e) {
-      if (!active) {
-        // 长按还没成立时，移动超过阈值 = 滚列表 / 划走，撤销长按
-        if (holdT && (Math.abs(e.clientY - sy0) > 8 || Math.abs(e.clientX - sx0) > 8)) abortHold();
+      if (!grpDrag.active) {
+        // 长按还没成立时移动超过阈值 = 想滚列表，撤销长按
+        if (grpDrag.holdT &&
+            (Math.abs(e.clientY - grpDrag.sy0) > 8 || Math.abs(e.clientX - grpDrag.sx0) > 8)) {
+          clearTimeout(grpDrag.holdT);
+          grpDrag.holdT = 0;
+        }
         return;
       }
       if (e.cancelable) e.preventDefault();
       var rows = [].slice.call(box.querySelectorAll(".nav-i")).filter(function (r) {
-        return r !== dragEl && r.dataset.g !== "__all";
+        return r !== grpDrag.el && r.dataset.g !== "__all";
       });
       var before = null;
       for (var i = 0; i < rows.length; i++) {
         var r = rows[i].getBoundingClientRect();
         if (e.clientY < r.top + r.height / 2) { before = rows[i]; break; }
       }
-      if (before) box.insertBefore(dragEl, before);
-      else box.appendChild(dragEl);
+      if (before) box.insertBefore(grpDrag.el, before);
+      else box.appendChild(grpDrag.el);
     });
 
     function finish() {
-      abortHold();
-      if (!active) return;
-      active = false;
-      if (dragEl) dragEl.classList.remove("grp-drag");
-      document.body.classList.remove("grp-dragging");
-      dragEl = null;
-      // 拖完立刻松手会补一个 click，别让它顺带切换分组
+      if (grpDrag.holdT) { clearTimeout(grpDrag.holdT); grpDrag.holdT = 0; }
+      if (!grpDrag.active) return;
+      grpDragReset();
+      // 松手补的那次 click 别顺带切分组；模式本身保留（点「完成」才退）
       grpDragEndAt = Date.now();
       commitGroupOrder();
     }
