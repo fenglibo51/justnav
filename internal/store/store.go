@@ -18,7 +18,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -85,9 +84,6 @@ type Settings struct {
 	// 「连接状态」弹窗。空 = 全部显示（默认）。
 	// 用组名当 key：分组本身就是按名字标识的（改名就是新组），跟 GroupIcons 一致。
 	StatusOffGroups []string `json:"statusOffGroups,omitempty"`
-	// FontFamily 全局字体：预设 key（system/kai/song/hei/fang/yuan/mono）
-	// 或 "custom:<字体文件名>"（用户自己传的）。空 = 默认系统字体栈。
-	FontFamily string `json:"fontFamily,omitempty"`
 }
 
 // Downloader 一台下载器的连接配置。
@@ -154,29 +150,6 @@ func sanitizeGroupList(in []string) []string {
 	}
 	return out
 }
-
-// fontPresets 允许的预设字体 key；用户自己传的用 "custom:<name>" 形式。
-var fontPresets = map[string]bool{
-	"system": true, "hei": true, "kai": true, "song": true,
-	"fang": true, "yuan": true, "mono": true,
-}
-
-// sanitizeFontFamily 只放行已知预设或 custom:<hash>.<ext>，别的一律退回 system。
-// 这个值会进 CSS 的 font-family —— 不校验等于把任意字符串注入样式。
-func sanitizeFontFamily(v string) string {
-	v = strings.TrimSpace(v)
-	if fontPresets[v] {
-		return v
-	}
-	if name, ok := strings.CutPrefix(v, "custom:"); ok {
-		if fontNameOK.MatchString(name) {
-			return v
-		}
-	}
-	return "system"
-}
-
-var fontNameOK = regexp.MustCompile(`^[a-f0-9]{16}[.](woff2|woff|ttf|otf)$`)
 
 // MaskDownloaders 出货给前端前把密码抹成空串（长度信息也不给，直接空）。
 func MaskDownloaders(in []Downloader) []Downloader {
@@ -518,10 +491,6 @@ func (s *Store) SetSettings(patch Settings) error {
 	// 状态呈现开关（按分组）：整体替换。传 []（非 nil 空数组）= 全部打开。
 	if patch.StatusOffGroups != nil {
 		s.data.Settings.StatusOffGroups = sanitizeGroupList(patch.StatusOffGroups)
-	}
-	// 全局字体：白名单 key + "custom:<文件名>"。传 "system" 表示恢复默认。
-	if patch.FontFamily != "" {
-		s.data.Settings.FontFamily = sanitizeFontFamily(patch.FontFamily)
 	}
 	s.mu.Unlock()
 	return s.Save()

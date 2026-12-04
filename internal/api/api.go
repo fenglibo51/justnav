@@ -20,11 +20,10 @@ import (
 	"justnav/internal/config"
 	"justnav/internal/discovery"
 	"justnav/internal/dockerx"
-	"justnav/internal/downloader"
 	"justnav/internal/favicon"
-	"justnav/internal/fonts"
 	"justnav/internal/icons"
 	"justnav/internal/probe"
+	"justnav/internal/downloader"
 	"justnav/internal/store"
 	"justnav/internal/wallpaper"
 	"justnav/internal/weather"
@@ -60,8 +59,6 @@ type Deps struct {
 	IconLib *icons.Client
 	// CustomIcons 用户自己上传的图标（<data>/custom-icons，持久化）
 	CustomIcons *icons.CustomStore
-	// Fonts 用户自己上传的字体（<data>/fonts，持久化）
-	Fonts   *fonts.Store
 	Auth    *auth.Manager
 	Weather *weather.Client
 	Web     fs.FS
@@ -101,10 +98,6 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/icons/upload", s.handleCustomIconUpload)
 	mux.HandleFunc("POST /api/icons/cleanup", s.handleCustomIconCleanup)
 	mux.HandleFunc("GET /api/icons/custom/{name}", s.handleCustomIcon)
-	// 全局字体：预设走 settings.fontFamily，自己传的走这里
-	mux.HandleFunc("POST /api/fonts/upload", s.handleFontUpload)
-	mux.HandleFunc("GET /api/fonts", s.handleFontList)
-	mux.HandleFunc("GET /api/fonts/custom/{name}", s.handleFontFile)
 	mux.HandleFunc("POST /api/items/bulk", s.handleItemsBulk)
 	mux.HandleFunc("POST /api/items", s.handleUpsert)
 	mux.HandleFunc("DELETE /api/items", s.handleDelete)

@@ -106,7 +106,6 @@
 
 - 🖼️ **每日 4K 壁纸** —— Bing 每日 UHD，本地缓存，30 天 / 300MB 自动清理（可关闭）
 - 📷 **我的图** —— 自己传的壁纸可以放多张，悬停「我的图」选一张固定用，或者放着不动每天自动轮换（跟每日 4K 一个节奏）
-- 🔤 **全局字体** —— 设置里一键换整套界面字体：系统默认 / 黑体 / 楷体 / 宋体 / 仿宋 / 圆体 / 等宽；预设走设备自带字体（零体积），也可以上传自己的 woff2 / woff / ttf / otf（≤12MB），全站生效、跟账号走
 - 🎨 **壁纸强度三档** —— 清晰（默认）/ 平衡 / 毛玻璃
 - 🌗 **深浅双材质** —— 有壁纸走暗玻璃 + 白字，纯色底走浅玻璃 + 深字，排布一致只换色
 - 📱 **双端自适应** —— 桌面侧边栏 + 手机底部 tab
@@ -296,14 +295,6 @@ JUSTNAV_INTERNAL_HOST         （空）            内网 IP/主机名，如 192
   只认真实的图片内容（看文件头，不看扩展名），单张 ≤2MB、≤100 万像素；带脚本
   的 SVG 一样被拒。
 
-字体
-  POST   /api/fonts/upload         上传字体（multipart，字段 file，≤12MB）
-  GET    /api/fonts                已上传的字体列表
-  GET    /api/fonts/custom/<name>  取字体文件（内容哈希命名）
-
-  字体按文件头魔数判真伪（woff2 / woff / ttf / otf），不看扩展名。
-  落盘在 `data/fonts/`，跟自己的图标一样属于用户数据。
-
 壁纸
   GET    /api/wallpaper            壁纸元信息 + 缓存列表
   GET    /api/wallpaper/img?date=  取图
@@ -374,7 +365,6 @@ data/users/<uid>/walls/<hash>.jpg  每个账号自己传的壁纸（可多张，
 data/users/<uid>/wallpaper.jpg     1.4.0 之前的单张壁纸（首次列目录时自动迁进 walls/）
 data/wallpaper/                  Bing 每日缓存（共享，只下一份）
 data/custom-icons/               自己上传的图标（共享，内容哈希命名）
-data/fonts/                      自己上传的字体（共享，内容哈希命名）
 ```
 
 角色：

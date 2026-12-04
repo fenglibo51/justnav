@@ -89,9 +89,7 @@ html[data-theme="glass"]{
 html,body{height:100%}
 body{
   margin:0;background:var(--bg0);color:var(--ink);
-  /* 2026-12-04：全局字体改成变量，设置里换字体只改 --font-ui 一个值。
-     兜底值就是原来那套系统栈，没选过字体跟以前完全一样。 */
-  font-family:var(--font-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
   -webkit-font-smoothing:antialiased;overflow:hidden;
   transition:background .3s ease, color .3s ease;
 }
@@ -1598,16 +1596,6 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
 .wall-thumbs .wt-t small{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
 .wall-thumbs .wt-empty{padding:14px 10px;font-size:12px;color:var(--faint);text-align:center}
 .wall-meta{font-size:11.5px;color:var(--faint);padding:0 8px 11px;line-height:1.55;min-height:17px}
-/* 字体选择（2026-12-04）：两列小按钮，跟壁纸那组同一个骨架 */
-.font-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:0 4px 8px}
-.font-list button{
-  min-height:32px;border-radius:9px;cursor:pointer;font-family:inherit;font-size:12px;
-  background:var(--glass-2);border:1px solid var(--line);color:var(--muted);
-  transition:background .16s,color .16s,border-color .16s;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-.font-list button:hover{color:var(--ink);border-color:var(--line-2)}
-.font-list button[aria-pressed="true"]{background:var(--glass-3);color:var(--ink);border-color:var(--line-2);font-weight:600}
 .wall-acts{display:flex;gap:7px;padding:0 4px 11px}
 .wall-btn{
   flex:1;min-width:0;min-height:34px;border-radius:9px;cursor:pointer;font-family:inherit;font-size:12px;
@@ -2706,15 +2694,6 @@ html:not([data-wall="none"]) .dlg-in:focus{
         <button class="wall-btn" id="btnWallUpload">上传</button>
         <input type="file" id="wallFile" accept="image/*" hidden>
       </div>
-      <div class="tp-h">字体</div>
-      <div class="font-list" id="fontList"></div>
-      <!-- 自己传过的字体（异步填充）：不列出来的话，切走以后就选不回来了 -->
-      <div class="font-list" id="fontMine"></div>
-      <div class="wall-acts">
-        <button class="wall-btn" id="btnFontUpload" title="传一个 woff2 / woff / ttf / otf，全站都能用">上传字体</button>
-        <input type="file" id="fontFile" accept=".woff2,.woff,.ttf,.otf" hidden>
-      </div>
-      <div class="wall-meta" id="fontMeta"></div>
       <div class="tp-h">下方卡片</div>
       <!-- 勾选控制显示，↑↓ 调上下顺序（顺序 = 右侧栏从上往下的排布） -->
       <div class="wg-list" id="wgList"></div>
@@ -3154,10 +3133,6 @@ html:not([data-wall="none"]) .dlg-in:focus{
     if (st.wall) state.wall = st.wall;
     // 哪些分组不显示通断状态（胶囊开关，跨设备跟着账号走）
     SET.statusOff = Array.isArray(st.statusOffGroups) ? st.statusOffGroups.slice() : [];
-    // 全局字体：跨设备跟账号走
-    SET.fontFamily = st.fontFamily || "system";
-    applyFont();
-    paintFontList();
     if (st.weather && st.weather.city) {
       SET.weather = st.weather;
       var ci = document.getElementById("cityInput");
@@ -3512,148 +3487,6 @@ html:not([data-wall="none"]) .dlg-in:focus{
     e.stopPropagation();
     e.preventDefault();
   }, true);
-
-  /* ---------- 全局字体（2026-12-04） ----------
-     两种来源混着用：
-       ① 预设 = 系统字体栈（零体积，靠设备自带；安卓/iOS 不一定有楷体）
-       ② 自己传的字体文件，存在 <data>/fonts，@font-face 挂上去
-     settings.fontFamily 存 key（system/kai/…）或 "custom:<hash>.woff2"。
-     ★ 这个值会进 CSS，服务端已经用白名单过滤过（store.sanitizeFontFamily），
-       前端再挡一次：名字不合 ^[a-f0-9]{16}\.(woff2|woff|ttf|otf)$ 就当没设置。 */
-  var FONT_PRESETS = [
-    { k: "system", n: "系统默认", css: '-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif' },
-    { k: "hei",    n: "黑体",     css: '"PingFang SC","Microsoft YaHei","Source Han Sans SC","Noto Sans CJK SC","WenQuanYi Micro Hei",sans-serif' },
-    { k: "kai",    n: "楷体",     css: '"Kaiti SC","KaiTi","STKaiti","楷体","BiauKai",serif' },
-    { k: "song",   n: "宋体",     css: '"Songti SC","SimSun","STSong","宋体","Noto Serif CJK SC",serif' },
-    { k: "fang",   n: "仿宋",     css: '"FangSong","STFangsong","仿宋",serif' },
-    { k: "yuan",   n: "圆体",     css: '"Yuanti SC","YouYuan","幼圆","PingFang SC",sans-serif' },
-    { k: "mono",   n: "等宽",     css: 'ui-monospace,Menlo,Consolas,"Cascadia Mono","Sarasa Mono SC",monospace' }
-  ];
-  var FONT_NAME_RE = /^[a-f0-9]{16}\.(woff2|woff|ttf|otf)$/;
-  function fontPresetCss(k) {
-    for (var i = 0; i < FONT_PRESETS.length; i++) {
-      if (FONT_PRESETS[i].k === k) return FONT_PRESETS[i].css;
-    }
-    return FONT_PRESETS[0].css;
-  }
-  function fontFormatOf(name) {
-    if (/\.woff2$/.test(name)) return "woff2";
-    if (/\.woff$/.test(name)) return "woff";
-    if (/\.otf$/.test(name)) return "opentype";
-    return "truetype";
-  }
-  function applyFont() {
-    var v = (SET && SET.fontFamily) || "system";
-    var face = document.getElementById("jnFontFace");
-    var stack;
-    if (v.indexOf("custom:") === 0) {
-      var name = v.slice(7);
-      if (FONT_NAME_RE.test(name)) {
-        if (!face) {
-          face = document.createElement("style");
-          face.id = "jnFontFace";
-          document.head.appendChild(face);
-        }
-        face.textContent = '@font-face{font-family:"JustNavUserFont";src:url("' +
-          "/api/fonts/custom/" + name + '") format("' + fontFormatOf(name) + '");font-display:swap}';
-        stack = '"JustNavUserFont",' + fontPresetCss("system");
-      } else {
-        if (face) face.textContent = "";
-        stack = fontPresetCss("system");
-      }
-    } else {
-      if (face) face.textContent = "";
-      stack = fontPresetCss(v);
-    }
-    document.documentElement.style.setProperty("--font-ui", stack);
-  }
-  function paintFontList() {
-    var box = document.getElementById("fontList");
-    if (!box) return;
-    var cur = (SET && SET.fontFamily) || "system";
-    var html = "";
-    FONT_PRESETS.forEach(function (f) {
-      html += '<button type="button" data-fk="' + f.k + '" aria-pressed="' +
-        (cur === f.k ? "true" : "false") + '">' + f.n + '</button>';
-    });
-    box.innerHTML = html;
-    paintMyFonts(cur);
-    var meta = document.getElementById("fontMeta");
-    if (meta) {
-      if (cur.indexOf("custom:") === 0) {
-        meta.textContent = "正在用你自己传的字体 · 文件名 " + cur.slice(7);
-      } else {
-        meta.textContent = "预设走设备自带字体：电脑上一般有楷体/宋体，手机上可能回退成黑体";
-      }
-    }
-  }
-  // 已上传的字体列在预设下面。切走再切回来就靠它 —— 原来只列预设，
-  // 上传过的字体一旦换成别的就再也点不到了（2026-12-04 自查发现）。
-  function paintMyFonts(cur) {
-    var box = document.getElementById("fontMine");
-    if (!box) return;
-    if (!LIVE) { box.innerHTML = ""; return; }
-    box.innerHTML = "";
-    api("/api/fonts").then(function (r) { return r.json(); }).then(function (j) {
-      if (!j || !j.ok || !Array.isArray(j.fonts) || !j.fonts.length) return;
-      var html = "";
-      j.fonts.forEach(function (f, i) {
-        var k = "custom:" + f.name;
-        html += '<button type="button" data-fk="' + esc(k) + '" aria-pressed="' +
-          (cur === k ? "true" : "false") + '" title="' + esc(f.name) + '">我的字体 ' + (i + 1) + '</button>';
-      });
-      box.innerHTML = html;
-    }).catch(function () {});
-  }
-
-  (function bindFontList() {
-    // 委托挂在设置面板的父节点上，预设和「我的字体」两个列表都能接住
-    var box = document.getElementById("fontList");
-    if (!box) return;
-    box.parentNode.addEventListener("click", function (e) {
-      var b = e.target.closest("button[data-fk]");
-      if (!b) return;
-      SET.fontFamily = b.dataset.fk;
-      saveSettings({ fontFamily: b.dataset.fk });
-      applyFont();
-      paintFontList();
-      toast("字体已切换");
-    });
-  })();
-  (function bindFontUpload() {
-    var btn = document.getElementById("btnFontUpload");
-    var pick = document.getElementById("fontFile");
-    if (!btn || !pick) return;
-    btn.addEventListener("click", function () {
-      if (!LIVE) { toast("离线演示模式，传不了字体"); return; }
-      pick.click();
-    });
-    pick.addEventListener("change", function () {
-      var f = pick.files && pick.files[0];
-      pick.value = "";
-      if (!f) return;
-      if (f.size > 12 * 1024 * 1024) { toast("字体超过 12MB，换精简版再传"); return; }
-      var label = btn.textContent;
-      btn.disabled = true;
-      btn.textContent = "上传中…";
-      var fd = new FormData();
-      fd.append("file", f, f.name);
-      api("/api/fonts/upload", { method: "POST", body: fd, headers: {} })
-        .then(function (r) { return r.json(); })
-        .then(function (j) {
-          if (!j || !j.ok) throw new Error((j && j.error) || "上传失败");
-          SET.fontFamily = j.value;
-          saveSettings({ fontFamily: j.value });
-          applyFont();
-          paintFontList();
-          toast("字体已上传并用上了");
-        })
-        .catch(function (e) {
-          toast("字体上传失败：" + ((e && e.message) || "网络错误"));
-        })
-        .then(function () { btn.disabled = false; btn.textContent = label; });
-    });
-  })();
 
   /* ---------- 壁纸：模式切换 / 换一张 / 上传 ---------- */
   document.querySelectorAll(".wall-modes button").forEach(function (b) {
