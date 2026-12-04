@@ -156,7 +156,13 @@ else
 fi
 
 # ---------- 通断状态：分组胶囊 / 外网模式 / 未配外网（2026-12-04） ----------
-need '.app.side-min .nav-cap' "胶囊只在侧栏展开时显示"
+# 状态开关并进了 .g-acts（2026-12-04 第二版）：侧栏收起时 .nav-i > span 整排隐藏，
+# .g-acts 本身就是 span，所以跟着一起藏，不用再单独写规则
+need 'data-act="stat"' "通断状态开关在 g-acts 里（跟换图标/改名/删除同造型）"
+grep -Fq -- '.app.side-min .nav-i > span' web/index.html && ok "侧栏收起时操作按钮整排隐藏（含状态开关）" || bad "侧栏收起没藏操作按钮"
+need 'if (iconPopEl.classList.contains("open") && ipTarget === g)' "图标弹窗再点同一按钮能收回"
+need 'id="grpOrder"' "设置里有分组顺序"
+need '"/api/groups/order"' "分组顺序会 PUT 到后端"
 need 'function groupStatOn' "分组级状态开关"
 need 'data-nostat="1"' "关掉的分组标记到 section 上"
 need '"未配外网"' "外网模式下没填外网的条目单独标出"
@@ -822,7 +828,7 @@ need '{ k: "downloads"' "卡片列表有下载"
 need 'class="wg-li-up"' "每张卡有上移箭头"
 need 'class="wg-li-dn"' "每张卡有下移箭头"
 need 'function paintWgList' "列表选中态同步函数"
-need 'if (next) paintWgList()' "打开设置时同步排布（不然永远显示旧顺序）"
+need 'if (next) { paintWgList(); paintGrpOrder(); }' "打开设置时同步排布 + 分组顺序"
 need 'body: JSON.stringify({ widgets: list })' "提交整个有序数组（单个 key 存不下多卡片）"
 need 'function saveWidgets' "排布改动立即存盘"
 need 'var lastWgKeys = []' "多卡渲染状态"

@@ -218,18 +218,13 @@ kbd{
 /* 选中行后面的数字原来跟着 --accent-ink 变成蓝色，跟整套配色不搭（2026-12-04 波哥指出）。
    改成跟随行文字颜色、压一点透明度 —— 层级还在，不再是突兀的一块蓝。 */
 .nav-i[aria-selected="true"] .n{color:inherit;opacity:.66}
-/* 分组状态胶囊（2026-12-04）：挂在分组名后面，点一下切这个分组的通断状态呈现。
-   关掉后探测照跑，只是这些卡片不显示灰图标/黄线/状态点；设置里的「连接状态」弹窗随时能看。 */
-.nav-cap{
-  margin-left:6px;flex:0 0 auto;font-family:inherit;font-size:9.5px;line-height:1;
-  padding:3px 6px;border-radius:99px;cursor:pointer;letter-spacing:.02em;
-  background:transparent;border:1px solid var(--line);color:var(--faint);
-  transition:background .15s,color .15s,border-color .15s,opacity .15s;
-}
-.nav-cap:hover{color:var(--ink);border-color:var(--line-2);background:var(--glass-2)}
-.nav-cap[data-on="1"]{color:#3f8f5f;border-color:rgba(63,143,95,.45);background:rgba(63,143,95,.12)}
-html:not([data-wall="none"]) .nav-cap[data-on="1"]{color:#8fe0ac;border-color:rgba(143,224,172,.35);background:rgba(143,224,172,.10)}
-.nav-cap[data-on="0"]{opacity:.5}
+/* 分组通断状态开关（2026-12-04 第二版）
+   第一版做成了跟在分组名后面的胶囊，结果一列看下来参差不齐（组名长度不同）。
+   现在并进右边那组操作按钮里：同样 22×22、同样 hover 才出现，
+   开着是实心点、关掉是空心点。 */
+.g-acts button[data-act="stat"]{font-size:9px}
+.g-acts button[data-act="stat"][data-on="1"]{color:#3f8f5f;border-color:rgba(63,143,95,.5)}
+html:not([data-wall="none"]) .g-acts button[data-act="stat"][data-on="1"]{color:#8fe0ac;border-color:rgba(143,224,172,.45)}
 
 .overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:2px}
 .ov{background:var(--glass-2);border:1px solid var(--line);border-radius:11px;padding:9px 10px;min-width:0}
@@ -310,7 +305,6 @@ html:not([data-wall="none"]) .nav-cap[data-on="1"]{color:#8fe0ac;border-color:rg
 .app.side-min .searchbtn > span,
 .app.side-min .searchbtn .kbd,
 .app.side-min .nav-i > span,
-.app.side-min .nav-cap,
 .app.side-min .overview,
 .app.side-min .side-foot{display:none}
 /* 收起态保留「分组 + 加号」那一行的高度，只把「分组」二字藏掉、+ 居中。
@@ -2697,6 +2691,9 @@ html:not([data-wall="none"]) .dlg-in:focus{
       <div class="tp-h">下方卡片</div>
       <!-- 勾选控制显示，↑↓ 调上下顺序（顺序 = 右侧栏从上往下的排布） -->
       <div class="wg-list" id="wgList"></div>
+      <div class="tp-h">分组顺序</div>
+      <!-- 之前 commitGroupOrder() 写好了但没人调用，等于没有这个功能（2026-12-04 补上 UI） -->
+      <div class="wg-list" id="grpOrder"></div>
       <div class="tp-h">维护</div>
       <div class="wall-acts">
         <button class="wall-btn" id="btnCleanIcons" title="删掉没有任何卡片引用的自己上传的图标">清理无用图标</button>
@@ -3416,6 +3413,64 @@ html:not([data-wall="none"]) .dlg-in:focus{
     box.innerHTML = h;
   }
 
+  /* 分组顺序（2026-12-04）：侧栏分组从上到下的排序。
+     数据源就是 DATA 的顺序（后端 groups 数组的顺序），点↑↓ 换位置后
+     PUT /api/groups/order 落盘，再 reloadData() 让侧栏和内容区一起重排。 */
+  function paintGrpOrder() {
+    var box = document.getElementById("grpOrder");
+    if (!box) return;
+    var gs = (DATA || []).map(function (x) { return x.g; });
+    if (!gs.length) {
+      box.innerHTML = '<div class="wall-meta">还没有分组</div>';
+      return;
+    }
+    var h = "";
+    gs.forEach(function (g, i) {
+      var cnt = ((DATA[i] && DATA[i].items) || []).length;
+      // 「未分组」不是真实分组（后端 Groups 里没有它），调不动 —— 箭头直接禁掉，
+      // 别做成能点但没反应的假按钮
+      var fixed = (g === "");
+      // data-g 里放转义后的名字；读回来走 dataset.g（浏览器会自动还原实体）
+      h += '<div class="wg-li">' +
+        '<span class="wg-li-t" style="cursor:default">' +
+        '<span class="wg-li-nm">' + esc(g || "未分组") + '</span>' +
+        '<span style="font-size:11px;color:var(--faint);margin-left:6px">' + cnt + '</span>' +
+        '</span>' +
+        '<span class="wg-li-ord">' +
+        '<button type="button" class="wg-li-up" data-g="' + esc(g) + '" data-dir="-1" title="' +
+        (fixed ? "「未分组」是兜底分组，不参与排序" : "上移") + '"' +
+        ((fixed || i === 0) ? " disabled" : "") + '>↑</button>' +
+        '<button type="button" class="wg-li-dn" data-g="' + esc(g) + '" data-dir="1" title="' +
+        (fixed ? "「未分组」是兜底分组，不参与排序" : "下移") + '"' +
+        ((fixed || i === gs.length - 1) ? " disabled" : "") + '>↓</button>' +
+        '</span></div>';
+    });
+    box.innerHTML = h;
+  }
+  (function bindGrpOrder() {
+    var box = document.getElementById("grpOrder");
+    if (!box) return;
+    box.addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-dir]");
+      if (!b || b.disabled) return;
+      var g = b.dataset.g, dir = Number(b.dataset.dir) || 0;
+      var gs = (DATA || []).map(function (x) { return x.g; });
+      var i = gs.indexOf(g);
+      var j = i + dir;
+      if (i < 0 || j < 0 || j >= gs.length) return;
+      var tmp = gs[i]; gs[i] = gs[j]; gs[j] = tmp;
+      if (!LIVE) { paintGrpOrder(); return; }
+      api("/api/groups/order", { method: "PUT", body: JSON.stringify({ groups: gs }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j2) {
+          if (!j2.ok) { toast(j2.error || "保存顺序失败"); return; }
+          reloadData();
+          setTimeout(paintGrpOrder, 300);
+        })
+        .catch(function () { toast("保存顺序失败"); });
+    });
+  })();
+
   // 存盘：立即生效（本地先改），后端回包以服务端为准（白名单过滤过）
   function saveWidgets(list) {
     SET.widgets = list;
@@ -3470,7 +3525,7 @@ html:not([data-wall="none"]) .dlg-in:focus{
     var open = themepop.classList.contains("open");
     var next = (typeof force === "boolean") ? force : !open;
     themepop.classList.toggle("open", next);
-    if (next) paintWgList();   // 打开时把「下方卡片」的排布同步上
+    if (next) { paintWgList(); paintGrpOrder(); }   // 打开时把「下方卡片」和分组顺序同步上
     if (next && typeof paintHidden === "function") paintHidden();
   }
   document.getElementById("btnTheme").addEventListener("click", function (e) { e.stopPropagation(); toggleThemePop(); });
@@ -3626,6 +3681,10 @@ html:not([data-wall="none"]) .dlg-in:focus{
   function navItem(id, ic, label, n, editable) {
     var acts = editable
       ? '<span class="g-acts">' +
+        // 通断状态开关：跟换图标/改名/删除同造型同尺寸，hover 才出现
+        '<button data-act="stat" data-on="' + (groupStatOn(id) ? "1" : "0") + '" title="' +
+        (groupStatOn(id) ? "这个分组在显示通断状态，点击隐藏" : "这个分组没显示通断状态，点击显示") +
+        '" aria-label="切换通断状态呈现">' + (groupStatOn(id) ? "●" : "○") + '</button>' +
         '<button data-act="icon" title="换图标" aria-label="换图标">' +
         '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
         '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/>' +
@@ -3637,18 +3696,10 @@ html:not([data-wall="none"]) .dlg-in:focus{
     //   是不可信输入。id 进 data-g 属性、label 进可见文本，两处都必须转义，
     //   否则分组名叫 <img src=x onerror=...> 就能在侧栏执行任意 JS。
     //   注意 state.group === id 的比较仍用原始值，不能拿转义后的比。
-    // 分组名后面的状态胶囊：只有真实分组才有（「全部服务」是聚合视图，不挂）。
-    // 点一下切这个分组的通断状态呈现 —— 关掉只是不画，探测照跑。
-    var cap = editable
-      ? '<button type="button" class="nav-cap" data-cap="status" data-on="' +
-        (groupStatOn(id) ? "1" : "0") + '" title="' +
-        (groupStatOn(id) ? "这个分组正在显示通断状态，点击隐藏" : "这个分组没显示通断状态，点击显示") +
-        '" aria-label="切换通断状态呈现" aria-pressed="' + (groupStatOn(id) ? "true" : "false") + '">状态</button>'
-      : '';
     return '<div class="nav-i" role="button" tabindex="0" data-g="' + esc(id) + '" aria-selected="' +
       (state.group === id ? "true" : "false") + '">' + svg(ic) +
       '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
-      esc(label) + '</span>' + cap + '<span class="n">' + n + '</span>' + acts + '</div>';
+      esc(label) + '</span><span class="n">' + n + '</span>' + acts + '</div>';
   }
   function buildNav(){
     var html = '<div class="nav-t-row"><span class="t">分组</span>' +
@@ -3659,9 +3710,6 @@ html:not([data-wall="none"]) .dlg-in:focus{
 
     elNav.querySelectorAll(".nav-i").forEach(function(b){
       b.addEventListener("click", function(e){
-        // 状态胶囊：独立开关，不能连带切换分组
-        var cap = e.target.closest(".nav-cap");
-        if (cap) { e.stopPropagation(); toggleGroupStat(b.dataset.g); return; }
         var act = e.target.closest("[data-act]");
         if (act) { e.stopPropagation(); groupAction(act.dataset.act, b.dataset.g, b); return; }
         select(b.dataset.g);
@@ -5786,6 +5834,12 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
 
   function openIconPop(g, anchorEl) {
     if (!iconPopEl) return;
+    // 再点一次同一个分组的图标按钮 = 把它收回来（2026-12-04 修）
+    // 之前只有「点别处 / Esc」能关，用户会以为点坏了。
+    if (iconPopEl.classList.contains("open") && ipTarget === g) {
+      closeIconPop();
+      return;
+    }
     ipTarget = g;
     paintIconPop();
     iconPopEl.classList.add("open");
@@ -7636,6 +7690,7 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
 
   function groupAction(act, g, el) {
     if (!LIVE) { toast("离线演示模式，分类不能改"); return; }
+    if (act === "stat") { toggleGroupStat(g); return; }
     if (act === "icon") { openIconPop(g, el); return; }
 
     if (act === "rename") {
