@@ -20,10 +20,10 @@ import (
 	"justnav/internal/config"
 	"justnav/internal/discovery"
 	"justnav/internal/dockerx"
+	"justnav/internal/downloader"
 	"justnav/internal/favicon"
 	"justnav/internal/icons"
 	"justnav/internal/probe"
-	"justnav/internal/downloader"
 	"justnav/internal/store"
 	"justnav/internal/wallpaper"
 	"justnav/internal/weather"
@@ -59,9 +59,9 @@ type Deps struct {
 	IconLib *icons.Client
 	// CustomIcons 用户自己上传的图标（<data>/custom-icons，持久化）
 	CustomIcons *icons.CustomStore
-	Auth    *auth.Manager
-	Weather *weather.Client
-	Web     fs.FS
+	Auth        *auth.Manager
+	Weather     *weather.Client
+	Web         fs.FS
 }
 
 type Server struct {
@@ -112,6 +112,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/wallpaper/img", s.handleWallpaperImage)
 	mux.HandleFunc("POST /api/wallpaper/refresh", s.handleWallpaperRefresh)
 	mux.HandleFunc("POST /api/wallpaper/upload", s.handleWallpaperUpload)
+	// 删掉「我的图」里的某一张（2026-12-04）
+	mux.HandleFunc("DELETE /api/wallpaper/custom", s.handleWallpaperDelete)
 
 	mux.HandleFunc("GET /api/inbox", s.handleInbox)
 
@@ -312,7 +314,9 @@ func (s *Server) handleItemOrder(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleWallpaperUpload(w http.ResponseWriter, r *http.Request) {
 	// 请求体上限比图片上限略大（multipart 有边界开销）
-	r.Body = http.MaxBytesReader(w, r.Body, 12<<20)
+	// 2026-12-04：波哥要求放开 10MB 限制（手机原图/单反导出常有 15~40MB）。
+	// 100MB 是防呆上限，不是画质限制；真正的护栏是 2400 万像素（解码后内存）。
+	r.Body = http.MaxBytesReader(w, r.Body, 110<<20)
 	if err := r.ParseMultipartForm(12 << 20); err != nil {
 		writeErr(w, http.StatusBadRequest, "上传内容过大或格式不对")
 		return
@@ -324,13 +328,13 @@ func (s *Server) handleWallpaperUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 
-	data, err := io.ReadAll(io.LimitReader(f, 10<<20+1))
+	data, err := io.ReadAll(io.LimitReader(f, 100<<20+1))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "读取上传内容失败")
 		return
 	}
-	if len(data) > 10<<20 {
-		writeErr(w, http.StatusRequestEntityTooLarge, "图片超过 10MB")
+	if len(data) > 100<<20 {
+		writeErr(w, http.StatusRequestEntityTooLarge, "图片超过 100MB，这个尺寸当壁纸没必要")
 		return
 	}
 
@@ -525,6 +529,28 @@ func (s *Server) handleWallpaperInfo(w http.ResponseWriter, r *http.Request) {
 		resp["imageUrl"] = "/api/wallpaper/img"
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleWallpaperDelete 删掉自己传过的某一张壁纸：DELETE /api/wallpaper/custom?name=<hash>.jpg
+func (s *Server) handleWallpaperDelete(w http.ResponseWriter, r *http.Request) {
+	u, _ := userFrom(r)
+	if u.ID == "" {
+		writeErr(w, http.StatusUnauthorized, "未登录")
+		return
+	}
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if name == "" {
+		writeErr(w, http.StatusBadRequest, "缺少 name")
+		return
+	}
+	if err := s.Wall.DeleteCustomWall(u.ID, name); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"customWalls": s.Wall.ListCustomWalls(u.ID),
+	})
 }
 
 func (s *Server) handleWallpaperImage(w http.ResponseWriter, r *http.Request) {

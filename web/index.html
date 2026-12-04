@@ -1619,6 +1619,17 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
 }
 .wall-thumbs .wt-t small{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+/* 每张壁纸后面的删除小叉（2026-12-04）：平时淡，悬停这一行才明显 */
+.wall-thumbs .wt{position:relative}
+.wall-thumbs .wt-del{
+  flex:0 0 auto;margin-left:auto;width:22px;height:22px;border-radius:7px;cursor:pointer;
+  font-family:inherit;font-size:11px;line-height:1;padding:0;display:grid;place-items:center;
+  background:transparent;border:1px solid transparent;color:var(--muted);opacity:.72;
+  transition:color .15s,border-color .15s,opacity .15s,background .15s;
+}
+.wall-thumbs .wt:hover .wt-del{opacity:1;border-color:var(--line)}
+.wall-thumbs .wt-del:hover{color:#d4502f;border-color:rgba(212,80,47,.5);background:rgba(212,80,47,.10)}
+.wall-thumbs .wt-del:disabled{opacity:.3;cursor:default}
 .wall-thumbs .wt-empty{padding:14px 10px;font-size:12px;color:var(--faint);text-align:center}
 .wall-meta{font-size:11.5px;color:var(--faint);padding:0 8px 11px;line-height:1.55;min-height:17px}
 .wall-acts{display:flex;gap:7px;padding:0 4px 11px}
@@ -3285,7 +3296,10 @@ html:not([data-wall="none"]) .dlg-in:focus{
       html += '<div class="wt"' + (w.name === cur ? ' data-on="1"' : "") +
         ' data-cw="' + esc(w.name) + '">' +
         '<img src="' + esc(cwUrl(w.name)) + '" loading="lazy" alt="">' +
-        '<div class="wt-t"><b>我的图 ' + (CWALLS.length - i) + '</b><small>' + esc(kb) + '</small></div></div>';
+        '<div class="wt-t"><b>我的图 ' + (CWALLS.length - i) + '</b><small>' + esc(kb) + '</small></div>' +
+        // 删除这张（2026-12-04）：小叉，别在缩略图上，免得点图误删
+        '<button type="button" class="wt-del" data-del="' + esc(w.name) + '" title="删除这张壁纸" aria-label="删除这张壁纸">✕</button>' +
+        '</div>';
     }
     html += '<div class="wt-empty" style="padding:8px 10px">点一张固定用这张 · 不点就每天轮换</div>';
     box.innerHTML = html;
@@ -3294,6 +3308,30 @@ html:not([data-wall="none"]) .dlg-in:focus{
     var box = document.getElementById("cwallThumbs");
     if (!box) return;
     box.addEventListener("click", function (e) {
+      // 删除小叉：删掉这张，刷新列表；如果删的正是当前固定那张，就回到轮换
+      var del = e.target.closest(".wt-del");
+      if (del) {
+        e.stopPropagation();
+        var nm = del.dataset.del;
+        if (!nm) return;
+        del.disabled = true;
+        api("/api/wallpaper/custom?name=" + encodeURIComponent(nm), { method: "DELETE" })
+          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+          .then(function (res) {
+            if (!res.ok) { toast(res.j.error || "删除失败"); del.disabled = false; return; }
+            if (cwPick === nm) saveCwPick("");   // 删的是固定那张 → 回到每天轮换
+            toast("已删除这张壁纸");
+            return api("/api/wallpaper").then(function (r) { return r.json(); })
+              .then(function (info) {
+                paintWallpaper(info);
+                // 一张都不剩了 → 壁纸模式退回纯色
+                if (!CWALLS.length && state.wall === "custom") state.wall = "none";
+                applyWall(false);
+              });
+          })
+          .catch(function () { toast("删除失败"); del.disabled = false; });
+        return;
+      }
       var it = e.target.closest(".wt");
       if (!it || !it.dataset.cw) return;
       saveCwPick(it.dataset.cw);
@@ -3634,7 +3672,6 @@ html:not([data-wall="none"]) .dlg-in:focus{
     e.target.value = "";
     if (!f) return;
     if (!LIVE) { toast("离线演示模式，上传需要后端"); return; }
-    if (f.size > 10 * 1024 * 1024) { toast("图片超过 10MB，换一张小点的"); return; }
 
     // 真落盘：multipart 发给后端，重编码成 jpeg 存到 <用户目录>/wallpaper.jpg
     var fd = new FormData();

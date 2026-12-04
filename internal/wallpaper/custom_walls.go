@@ -166,6 +166,25 @@ func (m *Manager) migrateLegacyCustom(userID string) bool {
 	return true
 }
 
+// DeleteCustomWall 删掉某一张自己传的壁纸。
+// 名字走白名单（^[a-f0-9]{16}\.jpg$），不可能删到目录外的东西。
+func (m *Manager) DeleteCustomWall(userID, name string) error {
+	if userID == "" {
+		return errors.New("缺少用户标识")
+	}
+	if !customWallRe.MatchString(name) {
+		return errors.New("壁纸名不合法")
+	}
+	p := filepath.Join(m.customWallDir(userID), name)
+	if err := os.Remove(p); err != nil {
+		if os.IsNotExist(err) {
+			return errors.New("这张壁纸不存在")
+		}
+		return err
+	}
+	return nil
+}
+
 // CustomWallPath 校验名字并确认文件存在。
 func (m *Manager) CustomWallPath(userID, name string) (string, bool) {
 	if userID == "" || !customWallRe.MatchString(name) {

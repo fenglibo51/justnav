@@ -300,6 +300,9 @@ JUSTNAV_INTERNAL_HOST         （空）            内网 IP/主机名，如 192
   GET    /api/wallpaper/img?date=  取图
   POST   /api/wallpaper/refresh    立即抓一次
   POST   /api/wallpaper/upload     上传自定义壁纸（可多张，返回 name）
+  DELETE /api/wallpaper/custom?name=<hash>.jpg  删掉自己的某一张壁纸
+  上传大小上限 100MB（真正的护栏是 2400 万像素：解码后内存才是瓶颈，
+  一张 6000×4000 的图解码要 ~190MB，所以超像素会被直接拒）
   GET    /api/wallpaper/img?custom=<name>  取某一张自己的壁纸（?custom=1 = 最新那张）
 
 下载器

@@ -247,6 +247,15 @@ grep -Fq -- 'max-height:min(280px, 50vh)' "$WEB" && ok "面板高度限高（不
 need '(HIDDEN || []).forEach' "删除分组时把隐藏条目也算进去（否则侧栏 0 个、后端 8 个）"
 need 'defTarget' "迁移目标默认给别的分组（不再默认填「未分组」自己）"
 
+# ---------- 我的图：单张删除 + 放开 10MB 限制（2026-12-04） ----------
+need 'class="wt-del"' "「我的图」每行有删除小叉"
+need '/api/wallpaper/custom?name=' "前端调删除接口"
+grep -Fq -- 'func (s *Server) handleWallpaperDelete' internal/api/api.go && ok "后端有删除壁纸接口" || bad "缺 handleWallpaperDelete"
+grep -Fq -- 'func (m *Manager) DeleteCustomWall' internal/wallpaper/custom_walls.go && ok "壁纸删除走名字白名单" || bad "缺 DeleteCustomWall"
+# 10MB 的前端拦截必须拿掉；后端上限放到 100MB（防呆），真正的护栏是像素
+grep -Fq -- '10 * 1024 * 1024' web/index.html && bad "前端还在拦 10MB" || ok "前端不再拦 10MB"
+grep -Fq -- '100<<20' internal/api/api.go && ok "后端上限 100MB" || bad "后端上限还是旧的 10MB"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"
