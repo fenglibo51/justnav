@@ -14,8 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/jpeg"
-	_ "image/jpeg"
 	_ "image/png"
 	"io"
 	"net/http"
@@ -256,70 +254,8 @@ func today() string { return time.Now().Format("20060102") }
 
 const maxCustomPixels = 24 << 20 // 2400 万像素（约 6000×4000）
 
-// CustomPath 返回某个用户的自定义壁纸路径。
-// 放在 <customRoot>/<userID>/wallpaper.jpg，与其他人完全隔离。
-func (m *Manager) CustomPath(userID string) string {
+// 自定义壁纸的旧单文件路径（1.4.0 之前只有一张，存在这里）。
+// 现在改成 <customRoot>/<uid>/walls/<hash>.jpg 多张，旧文件继续能读、能迁移。
+func (m *Manager) LegacyCustomPath(userID string) string {
 	return filepath.Join(m.customRoot, userID, customFile)
-}
-
-func (m *Manager) HasCustom(userID string) bool {
-	st, err := os.Stat(m.CustomPath(userID))
-	return err == nil && st.Size() > 0
-}
-
-// SaveCustom 校验并落盘，返回最终尺寸。
-func (m *Manager) SaveCustom(userID string, data []byte) (int, int, error) {
-	// 文件类型真伪由 DecodeConfig 判定，这里只挡空包。
-	// ⚠️ 不要用「体积太小」当判据：50×50 的纯色 PNG 只有几十字节，是合法图片。
-	if len(data) < 8 {
-		return 0, 0, errors.New("上传内容为空")
-	}
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		return 0, 0, fmt.Errorf("不是可识别的图片: %w", err)
-	}
-	if format != "jpeg" && format != "png" {
-		return 0, 0, fmt.Errorf("只支持 jpg / png，收到的是 %s", format)
-	}
-	if cfg.Width*cfg.Height > maxCustomPixels {
-		return 0, 0, fmt.Errorf("图片太大（%d×%d），请压到 2400 万像素以内", cfg.Width, cfg.Height)
-	}
-
-	img, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return 0, 0, fmt.Errorf("解码失败: %w", err)
-	}
-
-	// 统一重编码成 JPEG：PNG 截图动辄几十 MB，当背景没必要
-	var buf bytes.Buffer
-	buf.Grow(1 << 20)
-	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 88}); err != nil {
-		return 0, 0, fmt.Errorf("重编码失败: %w", err)
-	}
-
-	if userID == "" {
-		return 0, 0, errors.New("缺少用户标识")
-	}
-	dir := filepath.Dir(m.CustomPath(userID))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return 0, 0, err
-	}
-	tmp, err := os.CreateTemp(dir, ".custom-*.tmp")
-	if err != nil {
-		return 0, 0, err
-	}
-	name := tmp.Name()
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
-		tmp.Close()
-		os.Remove(name)
-		return 0, 0, err
-	}
-	tmp.Close()
-	_ = os.Chmod(name, 0o644)
-	// 原子替换：上传到一半断掉也不会留半张图
-	if err := os.Rename(name, m.CustomPath(userID)); err != nil {
-		os.Remove(name)
-		return 0, 0, err
-	}
-	return cfg.Width, cfg.Height, nil
 }

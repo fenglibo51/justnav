@@ -1545,8 +1545,8 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
 .wg-li-ord button:hover:not(:disabled){background:var(--glass-3);color:var(--ink)}
 .wg-li-ord button:disabled{opacity:.26;cursor:default}
 /* 悬停「每日 4K」展开的缩略图面板（2026-11-19） */
-.wm-daily{position:relative;display:flex}
-.wm-daily > button{width:100%}
+.wm-daily,.wm-custom{position:relative;display:flex}
+.wm-daily > button,.wm-custom > button{width:100%}
 .wall-thumbs{
   /* ★ top:100% 不能留间隙（2026-11-19 修）
      原来写 top:calc(100% + 6px)，那 6px 是 hover 死区：
@@ -1567,6 +1567,7 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
    原来纯 CSS :hover 立刻就弹 —— 鼠标划过去也弹，把下面的设置全盖住。
    现在由 JS 挂 .open：停留 350ms 才开，移开 180ms 后收（给「移进面板」留时间）。 */
 .wm-daily.open .wall-thumbs,
+.wm-custom.open .wall-thumbs,
 .wall-thumbs:hover{display:block}
 .wall-thumbs .wt{
   display:flex;align-items:center;gap:9px;padding:6px;border-radius:8px;
@@ -2669,13 +2670,18 @@ html:not([data-wall="none"]) .dlg-in:focus{
           <!-- 悬停「每日 4K」展开：所有缓存壁纸的缩略图 + 标题（2026-11-19） -->
           <div class="wall-thumbs" id="wallThumbs"></div>
         </div>
-        <button data-w="custom" aria-pressed="false">我的图</button>
+        <div class="wm-custom">
+          <button data-w="custom" aria-pressed="false">我的图</button>
+          <!-- 悬停「我的图」展开：自己传过的每一张（2026-12-04 支持多张） -->
+          <div class="wall-thumbs" id="cwallThumbs"></div>
+        </div>
       </div>
       <div class="wall-meta" id="wallMeta"></div>
       <div class="wall-acts">
         <button class="wall-btn" id="btnWallNext">换一张</button>
         <!-- 手动挑过某天的图之后才会出现：一键回到「今天的」，恢复每日轮换（2026-12-04） -->
         <button class="wall-btn" id="btnWallToday" style="display:none" title="不再钉住某一张，跟着必应每天换">回到今日</button>
+        <button class="wall-btn" id="btnCWallRotate" style="display:none" title="不再固定某一张，每天在你传的几张里轮换">回到轮换</button>
         <button class="wall-btn" id="btnWallUpload">上传</button>
         <input type="file" id="wallFile" accept="image/*" hidden>
       </div>
@@ -3188,6 +3194,80 @@ html:not([data-wall="none"]) .dlg-in:focus{
     }
     box.innerHTML = html;
   }
+  /* ---------- 我的图（多张 + 每日轮换，2026-12-04） ----------
+     1.4.0 之前只能存一张，现在后端按内容哈希存多张（walls/<hash>.jpg）。
+     轮换口径跟「每日 4K」一致：按日期算今天用第几张，跨天自动换。
+     手动点过某张就固定住（存 localStorage），「回到轮换」把所有固定清掉。 */
+  var CWALLS = [];        // [{name, bytes, at}]，后端按 mtime 倒序给
+  var CW_PICK_KEY = "justnav:cwall";
+  var cwPick = "";
+  (function loadCwPick() {
+    try {
+      var v = JSON.parse(localStorage.getItem(CW_PICK_KEY) || "null");
+      if (v && typeof v.p === "string") cwPick = v.p;
+    } catch (e) {}
+  })();
+  function saveCwPick(name) {
+    cwPick = name || "";
+    try {
+      if (cwPick) localStorage.setItem(CW_PICK_KEY, JSON.stringify({ p: cwPick }));
+      else localStorage.removeItem(CW_PICK_KEY);
+    } catch (e) {}
+  }
+  // 今天该用第几张：按「距 1970 的天数」取模，跨天必变、同一天内稳定
+  function cwTodayIndex(n) {
+    if (n <= 0) return 0;
+    var d = new Date();
+    var days = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+    return days % n;
+  }
+  function cwCurrent() {
+    if (!CWALLS.length) return "";
+    var byName = null;
+    if (cwPick) {
+      for (var i = 0; i < CWALLS.length; i++) {
+        if (CWALLS[i].name === cwPick) { byName = CWALLS[i]; break; }
+      }
+    }
+    var it = byName || CWALLS[cwTodayIndex(CWALLS.length)];
+    return it ? it.name : "";
+  }
+  function cwUrl(name) {
+    return name ? "/api/wallpaper/img?custom=" + encodeURIComponent(name) : "";
+  }
+  function paintCWallThumbs() {
+    var box = document.getElementById("cwallThumbs");
+    if (!box) return;
+    if (!CWALLS.length) {
+      box.innerHTML = '<div class="wt-empty">还没传过图，点「上传」选一张</div>';
+      return;
+    }
+    var cur = cwCurrent();
+    var html = "";
+    for (var i = 0; i < CWALLS.length; i++) {
+      var w = CWALLS[i];
+      var kb = w.bytes ? Math.round(w.bytes / 1024) + " KB" : "";
+      html += '<div class="wt"' + (w.name === cur ? ' data-on="1"' : "") +
+        ' data-cw="' + esc(w.name) + '">' +
+        '<img src="' + esc(cwUrl(w.name)) + '" loading="lazy" alt="">' +
+        '<div class="wt-t"><b>我的图 ' + (CWALLS.length - i) + '</b><small>' + esc(kb) + '</small></div></div>';
+    }
+    html += '<div class="wt-empty" style="padding:8px 10px">点一张固定用这张 · 不点就每天轮换</div>';
+    box.innerHTML = html;
+  }
+  (function bindCWallThumbs() {
+    var box = document.getElementById("cwallThumbs");
+    if (!box) return;
+    box.addEventListener("click", function (e) {
+      var it = e.target.closest(".wt");
+      if (!it || !it.dataset.cw) return;
+      saveCwPick(it.dataset.cw);
+      state.wall = "custom";
+      applyWall(true);
+      box.parentNode.classList.remove("open");
+    });
+  })();
+
   (function bindWallThumbs() {
     var box = document.getElementById("wallThumbs");
     if (!box) return;
@@ -3208,7 +3288,7 @@ html:not([data-wall="none"]) .dlg-in:focus{
     // 启动时壁纸数据还没拉回来，先跑一次 applyWall 就会把用户选的 daily 抹成 none，
     // 等数据到了也回不来（实测：切每日 4K 后刷新变回纯色就是这个）。
     if (state.wall === "daily" && WP.length) src = WP[state.wpi % WP.length].src;
-    else if (state.wall === "custom") src = state.custom || "";
+    else if (state.wall === "custom") src = CWALLS.length ? cwUrl(cwCurrent()) : (state.custom || "");
 
     htmlEl.setAttribute("data-wall", src ? (state.wall === "custom" ? "custom" : "daily") : "none");
     if (src) {
@@ -3227,6 +3307,9 @@ html:not([data-wall="none"]) .dlg-in:focus{
     // 钉住了某一张（wpi 不是最新那张）才出现「回到今日」；回不去的按钮不该占地方
     var today = document.getElementById("btnWallToday");
     if (today) today.style.display = (state.wall === "daily" && WP.length > 1 && state.wpi !== 0) ? "" : "none";
+    // 自定义壁纸固定了某张、而且不止一张时，才给「回到轮换」
+    var cwRot = document.getElementById("btnCWallRotate");
+    if (cwRot) cwRot.style.display = (state.wall === "custom" && cwPick && CWALLS.length > 1) ? "" : "none";
 
     if (elWallMeta) {
       if (state.wall === "daily" && WP.length) {
@@ -3240,7 +3323,15 @@ html:not([data-wall="none"]) .dlg-in:focus{
           ? ("今日： " + _ds + " · 3840×2160")
           : ("今日： " + _t + " · " + _ds + " · 3840×2160");
       } else if (state.wall === "custom") {
-        elWallMeta.textContent = state.custom ? "已使用你上传的图片" : "还没上传，选一张吧";
+        if (!CWALLS.length) {
+          elWallMeta.textContent = "还没上传，选一张吧";
+        } else if (cwPick) {
+          elWallMeta.textContent = "已固定你选的那张 · 共 " + CWALLS.length + " 张（点「回到轮换」恢复每天换）";
+        } else {
+          elWallMeta.textContent = CWALLS.length > 1
+            ? ("我的图 " + CWALLS.length + " 张 · 今天用第 " + (cwTodayIndex(CWALLS.length) + 1) + " 张，每天换")
+            : "我的图 1 张";
+        }
       } else {
         elWallMeta.textContent = "纯色底 · 浅灰白";
       }
@@ -3392,7 +3483,7 @@ html:not([data-wall="none"]) .dlg-in:focus{
   document.querySelectorAll(".wall-modes button").forEach(function (b) {
     b.addEventListener("click", function () {
       state.wall = b.dataset.w;
-      if (state.wall === "custom" && !state.custom) {
+      if (state.wall === "custom" && !CWALLS.length) {
         // 还没上传过：先让他选文件
         applyWall(false);
         document.getElementById("wallFile").click();
@@ -3448,20 +3539,21 @@ html:not([data-wall="none"]) .dlg-in:focus{
   /* 「每日 4K」悬停面板：延迟 350ms 再展开（2026-12-04）
      原来是纯 CSS :hover，鼠标只是划过去也会秒弹，把下面的设置全盖住。 */
   (function bindWallThumbHover() {
-    var box = document.querySelector(".wm-daily");
-    if (!box) return;
-    var openT = 0, closeT = 0;
-    box.addEventListener("mouseenter", function () {
-      clearTimeout(closeT);
-      openT = setTimeout(function () { box.classList.add("open"); }, 350);
-    });
-    box.addEventListener("mouseleave", function () {
-      clearTimeout(openT);
-      closeT = setTimeout(function () { box.classList.remove("open"); }, 180);
-    });
-    // 面板里点过缩略图就收起来，别一直挡着下面的设置
-    box.addEventListener("click", function (e) {
-      if (e.target.closest(".wt")) box.classList.remove("open");
+    // 「每日 4K」和「我的图」两套面板同一套手感
+    document.querySelectorAll(".wm-daily, .wm-custom").forEach(function (box) {
+      var openT = 0, closeT = 0;
+      box.addEventListener("mouseenter", function () {
+        clearTimeout(closeT);
+        openT = setTimeout(function () { box.classList.add("open"); }, 350);
+      });
+      box.addEventListener("mouseleave", function () {
+        clearTimeout(openT);
+        closeT = setTimeout(function () { box.classList.remove("open"); }, 180);
+      });
+      // 面板里点过缩略图就收起来，别一直挡着下面的设置
+      box.addEventListener("click", function (e) {
+        if (e.target.closest(".wt")) box.classList.remove("open");
+      });
     });
   })();
 
@@ -3473,6 +3565,14 @@ html:not([data-wall="none"]) .dlg-in:focus{
     state.wall = "daily";
     applyWall(true);
     toast("已回到今日，之后跟着必应每天换");
+  });
+
+  /* 「回到轮换」：把固定的那张清掉，回到「每天在你传的几张里换」 */
+  document.getElementById("btnCWallRotate").addEventListener("click", function () {
+    saveCwPick("");
+    state.wall = "custom";
+    applyWall(true);
+    toast("已回到轮换，每天换一张");
   });
 
   document.getElementById("btnWallUpload").addEventListener("click", function () {
@@ -3494,10 +3594,19 @@ html:not([data-wall="none"]) .dlg-in:focus{
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (res) {
         if (!res.ok) { toast(res.j.error || "上传失败"); return; }
-        state.custom = "/api/wallpaper/img?custom=1";
+        // 新传的这张直接固定用上（多张之后要记名字，不能再写死 custom=1）
+        if (res.j && res.j.name) {
+          CWALLS.unshift({ name: res.j.name, bytes: 0, at: Math.floor(Date.now() / 1000) });
+          saveCwPick(res.j.name);
+        }
         state.wall = "custom";
         applyWall(true);
-        toast("已保存 " + res.j.width + "×" + res.j.height);
+        toast("已保存 " + res.j.width + "×" + res.j.height +
+              (CWALLS.length > 1 ? " · 现在共 " + CWALLS.length + " 张" : ""));
+        // 再拉一次列表，把真实的 bytes/顺序对上
+        api("/api/wallpaper").then(function (r) { return r.json(); })
+          .then(function (info) { paintWallpaper(info); applyWall(false); })
+          .catch(function () {});
       })
       .catch(function (e) { console.error("[upload]", e); toast("上传失败"); });
   });
@@ -5768,11 +5877,17 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
   function paintWallpaper(info) {
     // 先认领自定义壁纸 —— 它跟 Bing 缓存是两条独立的线，
     // 不能因为「没有 Bing 缓存」就提前 return，否则自定义图永远恢复不了。
-    if (info && info.custom) {
-      state.custom = "/api/wallpaper/img?custom=1";
-    } else {
-      state.custom = null;
+    // ★ 多张之后：后端按 mtime 倒序给 customWalls，这里挑出「今天该用哪张」。
+    //   固定过某张（cwPick）就用它，没固定就按日期轮换（口径跟每日 4K 一致）。
+    CWALLS = (info && Array.isArray(info.customWalls)) ? info.customWalls.slice() : [];
+    // 固定的那张如果已经被删了，就当没固定
+    if (cwPick) {
+      var still = false;
+      for (var ci = 0; ci < CWALLS.length; ci++) { if (CWALLS[ci].name === cwPick) { still = true; break; } }
+      if (!still) saveCwPick("");
     }
+    state.custom = CWALLS.length ? cwUrl(cwCurrent()) : null;
+    paintCWallThumbs();
 
     var cached = (info && info.cached) || [];
     if (cached.length) {

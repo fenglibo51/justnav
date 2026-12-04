@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -338,14 +339,16 @@ func (s *Server) handleWallpaperUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "未登录")
 		return
 	}
-	wpx, hpx, err := s.Wall.SaveCustom(u.ID, data)
+	wpx, hpx, name, err := s.Wall.SaveCustomWall(u.ID, data)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "width": wpx, "height": hpx,
-		"imageUrl": "/api/wallpaper/img?custom=1",
+		"name": name,
+		// 多张之后按名字取：/api/wallpaper/img?custom=<name>
+		"imageUrl": "/api/wallpaper/img?custom=" + url.QueryEscape(name),
 	})
 }
 
@@ -511,6 +514,12 @@ func (s *Server) handleWallpaperInfo(w http.ResponseWriter, r *http.Request) {
 		"cached":    cached,
 		"custom":    u.ID != "" && s.Wall.HasCustom(u.ID),
 	}
+	// 多张自定义壁纸：「我的图」按钮的悬停面板要用（最新在前）
+	if u.ID != "" {
+		resp["customWalls"] = s.Wall.ListCustomWalls(u.ID)
+	} else {
+		resp["customWalls"] = []any{}
+	}
 	if ok {
 		resp["meta"] = cur
 		resp["imageUrl"] = "/api/wallpaper/img"
@@ -522,16 +531,37 @@ func (s *Server) handleWallpaperImage(w http.ResponseWriter, r *http.Request) {
 	// ★ 自定义壁纸先处理：它是独立的另一条线，跟「Bing 缓存里有没有图」无关。
 	//   原来先判 s.Wall.Current()，没缓存就直接 404 —— 关掉每日壁纸、或者新装
 	//   还没下到第一张时，自己传的图也会跟着打不开（2026-12-04 修）。
-	if r.URL.Query().Get("custom") == "1" {
+	if q := r.URL.Query().Get("custom"); q != "" {
 		u, _ := userFrom(r)
 		// 自定义壁纸是私人的：没登录就看不到（登录页背景用每日壁纸即可）
-		if u.ID == "" || !s.Wall.HasCustom(u.ID) {
+		if u.ID == "" {
 			http.Error(w, "还没有自定义壁纸", http.StatusNotFound)
 			return
 		}
-		// 自定义图可能被重新上传覆盖，不能强缓存
-		w.Header().Set("Cache-Control", "no-cache")
-		http.ServeFile(w, r, s.Wall.CustomPath(u.ID))
+		// q 可以是文件名（多张之后的新写法），也可以是老的 "1"（= 最新那张）
+		name := q
+		if q == "1" {
+			name = s.Wall.FirstCustomWall(u.ID)
+		}
+		if name != "" {
+			if p, ok := s.Wall.CustomWallPath(u.ID, name); ok {
+				// 自定义图可能被重新上传覆盖，不能强缓存
+				w.Header().Set("Cache-Control", "no-cache")
+				http.ServeFile(w, r, p)
+				return
+			}
+		}
+		// 兜底：1.4.0 之前那张单文件壁纸（还没迁进 walls/ 时）
+		if q == "1" {
+			if p := s.Wall.LegacyCustomPath(u.ID); p != "" {
+				if st, err := os.Stat(p); err == nil && st.Size() > 0 {
+					w.Header().Set("Cache-Control", "no-cache")
+					http.ServeFile(w, r, p)
+					return
+				}
+			}
+		}
+		http.Error(w, "还没有自定义壁纸", http.StatusNotFound)
 		return
 	}
 

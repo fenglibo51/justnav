@@ -61,7 +61,7 @@ forbid 'fr.readAsDataURL(f)'                             '壁纸上传不再只�
 # 后端断言要看 Go 文件，不能拿前端文件 grep（第一版就写错了）
 API=internal/api/api.go
 grep -Fq -- 'handleWallpaperUpload' "$API" && ok "后端上传路由" || bad "后端缺少 upload 路由"
-grep -Fq -- 'SaveCustom' internal/wallpaper/bing.go && ok "壁纸重编码落盘" || bad "缺少 SaveCustom"
+grep -Fq -- 'SaveCustomWall' internal/wallpaper/custom_walls.go && ok "壁纸重编码落盘（多张）" || bad "缺少 SaveCustomWall"
 grep -Fq -- 'handleItemsBulk' "$API" && ok "后端批量路由" || bad "后端缺少 bulk 路由"
 grep -Fq -- 'BulkUpsert' internal/store/store.go && ok "批量写入（单次落盘）" || bad "缺少 BulkUpsert"
 if grep -Fq -- '-webkit-touch-callout:none' "$WEB"; then
@@ -134,7 +134,7 @@ grep -Fq -- 'MaxCustomPixels' internal/icons/custom.go && ok "有像素上限（
 # ---------- 壁纸：自定义图 / 恢复每日轮换（2026-12-04） ----------
 need 'id="btnWallToday"' "有「回到今日」按钮（钉住某张后能恢复每日轮换）"
 need 'probe.indexOf("blob:") === 0' "img src 放行 blob:（favicon 预览不会变裂图）"
-grep -Fq -- 'if r.URL.Query().Get("custom") == "1" {' internal/api/api.go && ok "自定义壁纸有独立分支" || bad "自定义壁纸没独立分支"
+grep -Fq -- 'if q := r.URL.Query().Get("custom"); q != "" {' internal/api/api.go && ok "自定义壁纸有独立分支" || bad "自定义壁纸没独立分支"
 # 白名单路径必须尽力注入身份，否则 /api/wallpaper 的 custom 恒 false
 # ⚠️ 不能只数 VerifySession 出现次数：正常路径那处一直存在，数总数会假绿。
 #    只在「publicPaths 分支」这段代码里找注入。
@@ -147,7 +147,7 @@ fi
 # custom 分支必须在 Current() 之前，否则没 Bing 缓存时自定义图也打不开
 # 只在这个 handler 的函数体里比位置（同一文件里 handleWallpaperInfo 也有同名调用）
 WALLBODY=$(awk '/func \(s \*Server\) handleWallpaperImage\(/,/^}$/' internal/api/api.go)
-CUSTOM_LINE=$(printf '%s\n' "$WALLBODY" | grep -n 'Get("custom") == "1"' | head -1 | cut -d: -f1)
+CUSTOM_LINE=$(printf '%s\n' "$WALLBODY" | grep -n 'Get("custom"); q != ""' | head -1 | cut -d: -f1)
 CUR_LINE=$(printf '%s\n' "$WALLBODY" | grep -n 'cur, ok := s.Wall.Current()' | head -1 | cut -d: -f1)
 if [ -n "$CUSTOM_LINE" ] && [ -n "$CUR_LINE" ] && [ "$CUSTOM_LINE" -lt "$CUR_LINE" ]; then
   ok "自定义壁纸先于 Bing 缓存检查"
@@ -170,6 +170,16 @@ need 'box.classList.add("open"); }, 350)' "悬停 350ms 才展开"
 need 'id="btnCleanIcons"' "设置里有清理无用图标按钮"
 grep -Fq -- 'func (s *Server) handleCustomIconCleanup' internal/api/iconlib.go && ok "后端有清理接口" || bad "缺 handleCustomIconCleanup"
 grep -Fq -- '为了不误删先不清理' internal/api/iconlib.go && ok "有账号读不出来就放弃清理" || bad "清理缺误删保护"
+
+# ---------- 我的图：多张 + 每日轮换（2026-12-04） ----------
+need 'id="cwallThumbs"' "「我的图」有缩略图面板"
+need 'id="btnCWallRotate"' "有「回到轮换」按钮"
+need 'function cwTodayIndex' "按日期算今天用第几张（跨天必变）"
+grep -Fq -- 'func (m *Manager) SaveCustomWall' internal/wallpaper/custom_walls.go && ok "多张壁纸落盘" || bad "缺 SaveCustomWall"
+grep -Fq -- 'func (m *Manager) ListCustomWalls' internal/wallpaper/custom_walls.go && ok "壁纸列表接口" || bad "缺 ListCustomWalls"
+grep -Fq -- 'func (m *Manager) migrateLegacyCustom' internal/wallpaper/custom_walls.go && ok "旧的单张 wallpaper.jpg 会自动迁移" || bad "缺旧壁纸迁移（升级会丢图）"
+grep -Fq -- '"customWalls"' internal/api/api.go && ok "/api/wallpaper 返回多张列表" || bad "接口没返回 customWalls"
+grep -Fq -- 'customWallRe = regexp.MustCompile' internal/wallpaper/custom_walls.go && ok "壁纸文件名白名单" || bad "壁纸文件名没做白名单"
 
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"

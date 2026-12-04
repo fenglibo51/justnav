@@ -105,6 +105,7 @@
 **外观**
 
 - 🖼️ **每日 4K 壁纸** —— Bing 每日 UHD，本地缓存，30 天 / 300MB 自动清理（可关闭）
+- 📷 **我的图** —— 自己传的壁纸可以放多张，悬停「我的图」选一张固定用，或者放着不动每天自动轮换（跟每日 4K 一个节奏）
 - 🎨 **壁纸强度三档** —— 清晰（默认）/ 平衡 / 毛玻璃
 - 🌗 **深浅双材质** —— 有壁纸走暗玻璃 + 白字，纯色底走浅玻璃 + 深字，排布一致只换色
 - 📱 **双端自适应** —— 桌面侧边栏 + 手机底部 tab
@@ -298,7 +299,8 @@ JUSTNAV_INTERNAL_HOST         （空）            内网 IP/主机名，如 192
   GET    /api/wallpaper            壁纸元信息 + 缓存列表
   GET    /api/wallpaper/img?date=  取图
   POST   /api/wallpaper/refresh    立即抓一次
-  POST   /api/wallpaper/upload     上传自定义壁纸
+  POST   /api/wallpaper/upload     上传自定义壁纸（可多张，返回 name）
+  GET    /api/wallpaper/img?custom=<name>  取某一张自己的壁纸（?custom=1 = 最新那张）
 
 下载器
   GET    /api/downloaders          下载器状态（密码不出后端）
@@ -359,7 +361,8 @@ TWC 排第一是因为它一次请求就带全实况和真实当日高低；中�
 
 ```
 data/users/<uid>/nav.json        每个账号自己的条目 + 设置
-data/users/<uid>/wallpaper.jpg   每个账号自己的自定义壁纸
+data/users/<uid>/walls/<hash>.jpg  每个账号自己传的壁纸（可多张，内容哈希命名）
+data/users/<uid>/wallpaper.jpg     1.4.0 之前的单张壁纸（首次列目录时自动迁进 walls/）
 data/wallpaper/                  Bing 每日缓存（共享，只下一份）
 data/custom-icons/               自己上传的图标（共享，内容哈希命名）
 ```
