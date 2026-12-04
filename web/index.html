@@ -1619,17 +1619,20 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
 }
 .wall-thumbs .wt-t small{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
-/* 每张壁纸后面的删除小叉（2026-12-04）：平时淡，悬停这一行才明显 */
+/* 每张壁纸后面的删除按钮（2026-12-04 第二版）
+   第一版用文字「✕」，字形大小/笔画跟界面里的线条图标不是一个体系，看着糙。
+   现在换成和别处一致的 12px 线条图标，平时不出现（一排叉太闹），悬停那一行才淡入。 */
 .wall-thumbs .wt{position:relative}
 .wall-thumbs .wt-del{
-  flex:0 0 auto;margin-left:auto;width:22px;height:22px;border-radius:7px;cursor:pointer;
-  font-family:inherit;font-size:11px;line-height:1;padding:0;display:grid;place-items:center;
-  background:transparent;border:1px solid transparent;color:var(--muted);opacity:.72;
-  transition:color .15s,border-color .15s,opacity .15s,background .15s;
+  flex:0 0 auto;margin-left:auto;width:24px;height:24px;border-radius:8px;cursor:pointer;
+  padding:0;display:grid;place-items:center;
+  background:transparent;border:0;color:var(--faint);opacity:0;
+  transition:opacity .16s,color .16s,background .16s;
 }
-.wall-thumbs .wt:hover .wt-del{opacity:1;border-color:var(--line)}
-.wall-thumbs .wt-del:hover{color:#d4502f;border-color:rgba(212,80,47,.5);background:rgba(212,80,47,.10)}
-.wall-thumbs .wt-del:disabled{opacity:.3;cursor:default}
+.wall-thumbs .wt-del svg{width:13px;height:13px;display:block}
+.wall-thumbs .wt:hover .wt-del,.wall-thumbs .wt-del:focus-visible{opacity:.75}
+.wall-thumbs .wt-del:hover{opacity:1;color:#d4502f;background:rgba(212,80,47,.12)}
+.wall-thumbs .wt-del:disabled{opacity:.25;cursor:default}
 .wall-thumbs .wt-empty{padding:14px 10px;font-size:12px;color:var(--faint);text-align:center}
 .wall-meta{font-size:11.5px;color:var(--faint);padding:0 8px 11px;line-height:1.55;min-height:17px}
 .wall-acts{display:flex;gap:7px;padding:0 4px 11px}
@@ -3298,7 +3301,9 @@ html:not([data-wall="none"]) .dlg-in:focus{
         '<img src="' + esc(cwUrl(w.name)) + '" loading="lazy" alt="">' +
         '<div class="wt-t"><b>我的图 ' + (CWALLS.length - i) + '</b><small>' + esc(kb) + '</small></div>' +
         // 删除这张（2026-12-04）：小叉，别在缩略图上，免得点图误删
-        '<button type="button" class="wt-del" data-del="' + esc(w.name) + '" title="删除这张壁纸" aria-label="删除这张壁纸">✕</button>' +
+        '<button type="button" class="wt-del" data-del="' + esc(w.name) + '" title="删除这张壁纸" aria-label="删除这张壁纸">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">' +
+        '<path d="M6 6l12 12M18 6L6 18"/></svg></button>' +
         '</div>';
     }
     html += '<div class="wt-empty" style="padding:8px 10px">点一张固定用这张 · 不点就每天轮换</div>';
