@@ -332,7 +332,7 @@ html:not([data-wall="none"]) .g-acts button[data-act="stat"][data-on="1"]{color:
 /* 整理模式里的 ↑↓ 常驻显示（不用悬停），否则用户不知道可以点哪里 */
 body.drag-mode .nav-i .g-acts.grp-move{display:flex}
 body.drag-mode .nav-i:hover .n{visibility:visible}
-body.drag-mode .nav-i.grp-moving:hover .n{visibility:hidden}
+body.drag-mode .nav-i.grp-moving .n{visibility:hidden}
 .nav-i:hover .n{visibility:hidden}
 .g-acts button{
   width:22px;height:22px;border-radius:6px;cursor:pointer;display:grid;place-items:center;padding:0;
@@ -2237,7 +2237,7 @@ html[data-wall="none"] body.drag-mode #sections .grid.dropzone::after{
   color:var(--accent-ink);opacity:.85;text-shadow:none;
 }
 body.drag-mode .sect-h h2::after{content:" · 可拖动";font-weight:500;opacity:.75;font-size:11px}
-body.drag-mode .nav-i{cursor:grab}
+body.drag-mode .nav-i{cursor:default}
 body.drag-mode .nav-i:hover .n{visibility:visible}
 /* 整理模式里悬停也藏操作按钮 —— 但分组顺序的 ↑↓ 例外（2026-12-04） */
 body.drag-mode .nav-i:hover .g-acts:not(.grp-move){display:none}
@@ -2712,7 +2712,7 @@ html:not([data-wall="none"]) .dlg-in:focus{
       <!-- 勾选控制显示，↑↓ 调上下顺序（顺序 = 右侧栏从上往下的排布） -->
       <div class="wg-list" id="wgList"></div>
       <div class="tp-h">分组顺序</div>
-      <!-- 之前 commitGroupOrder() 写好了但没人调用，等于没有这个功能（2026-12-04 补上 UI） -->
+      <!-- 侧栏长按进整理模式是另一条路（点 ↑↓）；这里是给「不进模式也能调」用的 -->
       <div class="wg-list" id="grpOrder"></div>
       <div class="tp-h">维护</div>
       <div class="wall-acts">
@@ -6906,22 +6906,6 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
       .catch(function () { toast("调整失败"); });
   }
 
-  function commitGroupOrder() {
-    var order = [...document.querySelectorAll("#navGroups .nav-i")]
-      .map(function (e) { return e.dataset.g; })
-      .filter(function (g) { return g && g !== "__all"; });
-    if (!LIVE) return;
-    api("/api/groups/order", { method: "PUT", body: JSON.stringify({ groups: order }) })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        if (!j.ok) { toast(j.error || "保存顺序失败"); return; }
-        toast("分组顺序已保存");
-        // 侧栏已经拖好了，内容区要按新顺序重排 —— 不 reload 的话两边对不上
-        reloadData();
-      })
-      .catch(function () { toast("保存顺序失败"); });
-  }
-
   function collectLayout() {
     var out = [];
     document.querySelectorAll("#sections .sect").forEach(function (sec) {
@@ -7945,80 +7929,6 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
   }
 
   /* ---------- 启动 ---------- */
-  // 分组拖拽同样只在长按后允许 —— 否则点分组时手一抖就把顺序改了
-  (function bindGroupDrag() {
-    var zone = document.getElementById("navGroups");
-    var st = { el: null, mode: "idle", sx: 0, sy: 0, timer: null };
-
-    function reset(opts) {
-      var keep = !!(opts && opts.keepMode);
-      if (st.timer) { clearTimeout(st.timer); st.timer = null; }
-      if (st.el) st.el.classList.remove("picked");
-      document.body.classList.remove("is-dragging");
-      if (!keep) setDragMode(false);
-      st.el = null; st.mode = "idle";
-    }
-
-    zone.addEventListener("pointerdown", function (e) {
-      if (e.button !== undefined && e.button !== 0) return;
-      if (e.target.closest("[data-act]")) return;
-      var item = e.target.closest(".nav-i");
-      if (!item || !item.dataset.g || item.dataset.g === "__all") return;
-      if (!LIVE) return;
-
-      st.el = item;
-      st.sx = e.clientX;
-      st.sy = e.clientY;
-      if (document.body.classList.contains("drag-mode")) {
-        st.mode = "jiggle";
-        document.body.classList.add("is-dragging");
-        return;
-      }
-      st.timer = setTimeout(function () {
-        if (!st.el) return;
-        st.mode = "jiggle";
-        setDragMode(true);
-        st.el.classList.add("picked");
-        document.body.classList.add("is-dragging");
-        if (navigator.vibrate) navigator.vibrate(10);
-      }, 450);
-    });
-
-    document.addEventListener("pointermove", function (e) {
-      if (!st.el) return;
-      var dy = e.clientY - st.sy;
-
-      if (st.mode === "idle") {
-        if (Math.abs(e.clientX - st.sx) + Math.abs(dy) > 8) reset();
-        return;
-      }
-      e.preventDefault();
-
-      var under = document.elementFromPoint(e.clientX, e.clientY);
-      var over = under && under.closest(".nav-i");
-      if (!over || over === st.el || over.dataset.g === "__all") return;
-      if (over.parentNode !== st.el.parentNode) return;
-
-      var r = over.getBoundingClientRect();
-      var before = (e.clientY - r.top) < r.height / 2;
-      over.parentNode.insertBefore(st.el, before ? over : over.nextSibling);
-    });
-
-    function finish() {
-      if (!st.el) return;
-      var dragged = st.mode === "jiggle";
-      reset({ keepMode: true });
-      if (dragged) {
-        suppressClick = true;
-        setTimeout(function () { suppressClick = false; }, 600);
-        commitGroupOrder();
-      }
-    }
-    document.addEventListener("pointerup", finish);
-    document.addEventListener("pointercancel", finish);
-  })();
-
-
   // 非 Mac 环境不该显示 ⌘
   (function () {
     var isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);

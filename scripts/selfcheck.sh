@@ -40,10 +40,17 @@ need 'commitItemOrder();'                             '松手后提交布局'
 need '.card.picked{'                                  '卡片抖动样式'
 need '@keyframes jnJiggle{'                           '抖动动画'
 
-echo "== 2. 分组拖拽（同样要求长按）"
-need '(function bindGroupDrag() {'                    '分组拖拽 IIFE 存在'
-need 'st.mode = "jiggle";'                            '分组长按后进入抖动态'
-need 'if (Math.abs(e.clientX - st.sx) + Math.abs(dy) > 8) reset();' '分组未长按就移动 → 放弃'
+echo "== 2. 分组排序（长按进整理模式 → 点 ↑↓）；旧的可拖动实现已删"
+# ★ 2026-12-04：原来那套「长按后拖动分组」整块删掉了。它跟新加的 ↑↓ 并存时，
+#   按住分组往下滑会触发旧的 DOM 重排 + 「分组顺序已保存」提示 + 手掌光标。
+#   现在整理模式里唯一能改顺序的操作就是点 ↑↓。
+grep -Fq -- '(function bindGroupDrag() {' "$WEB" \
+  && bad "旧的拖动式分组排序又回来了：会跟 ↑↓ 打架（闪烁+提示+手掌光标）" \
+  || ok "旧的拖动式分组排序已移除"
+grep -Fq -- 'body.drag-mode .nav-i{cursor:default}' "$WEB" \
+  && ok "整理模式里分组行不再显示可拖动的手掌光标" || bad "整理模式里还是 cursor:grab"
+need 'body.drag-mode .nav-i.grp-moving .n{visibility:hidden}' "带 ↑↓ 的行彻底隐藏数量（不然数字夹在箭头中间）"
+grep -Fq -- 'commitGroupOrder' "$WEB" && bad "commitGroupOrder 还留着（它只服务于已删掉的拖拽）" || ok "commitGroupOrder 已清掉"
 need '.nav-i.picked{'                                 '分组抖动样式'
 need '@keyframes jnJiggleSoft{'                       '分组抖动动画'
 
@@ -528,7 +535,8 @@ grep -Fq -- 'if ic == "" {' internal/store/store.go && ok "「用回自动识别
 
 echo "== 3.22 整理模式（长按进入后保持，点「完成」才退出）"
 grep -Fq -- 'dragReset({ keepMode: true });' "$WEB" && ok "卡片拖完松手不退出整理模式" || bad "松手就退出 —— 每次都得重新长按"
-grep -Fq -- 'reset({ keepMode: true });' "$WEB" && ok "分组拖完松手也不退出" || bad "分组松手就退出"
+# 分组拖拽已整块删掉（2026-12-04 第三版改成点 ↑↓），"分组松手不退出"这条不再适用；
+grep -Fq -- '(function bindGroupDrag() {' "$WEB" && bad "分组拖动被加回来了" || ok "分组排序不走拖拽（点 ↑↓，松手语义不存在）"
 grep -Fq -- 'var keep = !!(opts && opts.keepMode);' "$WEB" && ok "dragReset 支持保留模式" || bad "dragReset 没有 keepMode"
 grep -Fq -- 'if (document.body.classList.contains("drag-mode")) {' "$WEB" && ok "整理模式内可直接拖动（免长按）" || bad "整理模式里还要再长按一次"
 grep -Fq -- 'function exitDragMode(' "$WEB" && ok "「完成」按钮是唯一显式出口" || bad "缺少统一退出函数"
