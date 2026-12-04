@@ -56,6 +56,8 @@ type Deps struct {
 	Probe   *probe.Prober
 	Favicon *favicon.Fetcher
 	IconLib *icons.Client
+	// CustomIcons 用户自己上传的图标（<data>/custom-icons，持久化）
+	CustomIcons *icons.CustomStore
 	Auth    *auth.Manager
 	Weather *weather.Client
 	Web     fs.FS
@@ -91,6 +93,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/favicon", s.handleFavicon)
 	mux.HandleFunc("GET /api/icons/search", s.handleIconSearch)
 	mux.HandleFunc("GET /api/icons/get", s.handleIconGet)
+	// 用户自己上传的图标：上传走 POST，取图走 /api/icons/custom/<hash>.<ext>
+	mux.HandleFunc("POST /api/icons/upload", s.handleCustomIconUpload)
+	mux.HandleFunc("GET /api/icons/custom/{name}", s.handleCustomIcon)
 	mux.HandleFunc("POST /api/items/bulk", s.handleItemsBulk)
 	mux.HandleFunc("POST /api/items", s.handleUpsert)
 	mux.HandleFunc("DELETE /api/items", s.handleDelete)

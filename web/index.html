@@ -2043,13 +2043,20 @@ html[data-theme="paper"] .palette,html[data-theme="glass"] .palette{background:r
 }
 .ico-match-btn:hover{background:rgba(79,110,247,.20)}
 .ico-match-btn:active{transform:scale(.97)}
-/* 图标区两个按钮并排（2026-11-19）：「一键匹配图标」+「重新抓取」 */
-.ico-btns{display:flex;gap:6px;margin-top:6px}
-.ico-btns .ico-match-btn{flex:1;width:auto;margin-top:0}
+/* 图标区三个按钮并排（2026-11-19 两个；2026-12-04 加上传）*/
+.ico-btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.ico-btns .ico-match-btn{flex:1 1 auto;width:auto;margin-top:0;min-width:0}
 .ico-match-btn.ghost{
   background:rgba(16,20,32,.05);border-color:rgba(16,20,32,.14);color:var(--muted);
-  flex:0 0 auto;padding:0 14px;
+  flex:0 0 auto;padding:0 10px;
 }
+/* 上传图标下面的尺寸提醒：输入区里最容易被忽略的一条，字号压小、默认灰 */
+.ico-hint{margin-top:6px;font-size:11px;line-height:1.45;color:var(--faint);letter-spacing:.01em}
+.ico-hint.ok{color:rgba(32,150,110,.95)}
+.ico-hint.warn{color:#c2410c}
+html:not([data-wall="none"]) .ico-hint{color:rgba(255,255,255,.60)}
+html:not([data-wall="none"]) .ico-hint.ok{color:rgba(120,235,190,.95)}
+html:not([data-wall="none"]) .ico-hint.warn{color:#ffb27a}
 .ico-match-btn.ghost:hover{background:rgba(16,20,32,.09);color:var(--ink)}
 html:not([data-wall="none"]) .ico-match-btn.ghost{
   background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:rgba(255,255,255,.82);
@@ -2810,7 +2817,10 @@ html:not([data-wall="none"]) .dlg-in:focus{
       <div class="ico-btns">
         <button type="button" class="ico-match-btn" id="btnMatchIcon">一键匹配图标</button>
         <button type="button" class="ico-match-btn ghost" id="btnRefetchIcon" title="按内网/外网地址重新抓一次图标">重新抓取</button>
+        <button type="button" class="ico-match-btn ghost" id="btnUploadIcon" title="上传本地图片做图标，存到服务端 custom-icons 目录">上传图标</button>
+        <input type="file" id="fIconFile" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>
       </div>
+      <div class="ico-hint" id="icoHint">建议 256×256 以上正方形 · 支持 png / jpg / gif / webp / svg · 单个 ≤2MB</div>
       <input class="dlg-in ico-search" id="fIconSearch" placeholder="搜在线图标库（3500+ 个，支持中英文别名）" autocomplete="off">
       <div class="hd-gallery" id="hdGallery" style="display:none"></div>
     </div>
@@ -3575,6 +3585,9 @@ html:not([data-wall="none"]) .dlg-in:focus{
       return n ? "/api/icons/get?name=" + encodeURIComponent(n) : "";
     }
     if (/^(https?:\/\/|data:image\/)/i.test(v)) return v;
+    // 站内路径：上传的自定义图标就长这样 /api/icons/custom/<hash>.png
+    // 单个斜杠才认，"//host/x" 会被浏览器当成协议相对地址，不能放
+    if (v.charAt(0) === "/" && v.charAt(1) !== "/") return v;
     return "";
   }
 
@@ -6757,6 +6770,76 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     });
   })();
 
+  /* 自定义图标上传（2026-12-04）
+     文件存到服务端 <data>/custom-icons（跟 nav.json 同一块持久化目录，容器重建/升级都在），
+     文件名是内容哈希 —— 同一张图传两次只存一份。
+     条目里存的就是站内路径 /api/icons/custom/<hash>.<ext>，跟 hd: / lib: 并列的一种取值。 */
+  var ICO_HINT_IDLE = "建议 256×256 以上正方形 · 支持 png / jpg / gif / webp / svg · 单个 ≤2MB";
+  function setIconHint(text, kind) {
+    var el = document.getElementById("icoHint");
+    if (!el) return;
+    el.textContent = text || ICO_HINT_IDLE;
+    el.classList.toggle("ok", kind === "ok");
+    el.classList.toggle("warn", kind === "warn");
+  }
+  function fmtBytes(b) {
+    if (!b) return "0 B";
+    if (b < 1024) return b + " B";
+    var kb = b / 1024;
+    return (kb < 10 ? kb.toFixed(1) : Math.round(kb)) + " KB";
+  }
+  (function bindIconUpload() {
+    var btn = document.getElementById("btnUploadIcon");
+    var pick = document.getElementById("fIconFile");
+    if (!btn || !pick) return;
+    btn.addEventListener("click", function () {
+      if (!LIVE) { toast("离线演示模式，传不了图标"); return; }
+      pick.click();
+    });
+    pick.addEventListener("change", function () {
+      var f = pick.files && pick.files[0];
+      pick.value = "";                       // 清掉，同一个文件再选一次也能触发
+      if (!f) return;
+      if (f.size > 2 * 1024 * 1024) {
+        setIconHint("这张 " + fmtBytes(f.size) + "，超过 2MB，压一下再传", "warn");
+        return;
+      }
+      var label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "上传中…";
+      setIconHint("正在上传 " + f.name + " …");
+      // multipart 的 Content-Type 必须由浏览器自己写（带 boundary），
+      // 所以走 api() 的同时把默认的 json 头置空
+      var fd = new FormData();
+      fd.append("file", f, f.name);
+      api("/api/icons/upload", { method: "POST", body: fd, headers: {} })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j || !j.ok) throw new Error((j && j.error) || "上传失败");
+          var ic = j.icon || {};
+          document.getElementById("fIcon").value = ic.url || "";
+          updateEditIconPreview();
+          var minPx = j.minRecommendPx || 128;
+          if (!ic.width || !ic.height) {
+            setIconHint("已上传 " + fmtBytes(ic.bytes) + "（webp 读不到像素，自己确认下分辨率）", "ok");
+          } else if (Math.min(ic.width, ic.height) < minPx) {
+            setIconHint("已上传 " + ic.width + "×" + ic.height +
+              "，偏小了 —— 卡片上会糊，建议 ≥256×256 正方形", "warn");
+          } else {
+            setIconHint("已上传 " + ic.width + "×" + ic.height + " · " + fmtBytes(ic.bytes) +
+              "，已经用上了", "ok");
+          }
+        })
+        .catch(function (e) {
+          setIconHint("上传失败：" + ((e && e.message) || "网络错误"), "warn");
+        })
+        .then(function () {
+          btn.disabled = false;
+          btn.textContent = label;
+        });
+    });
+  })();
+
   document.getElementById("btnMatchIcon").addEventListener("click", function () {
     var nm = document.getElementById("fName").value.trim();
     var inUrl = document.getElementById("fIn").value.trim();
@@ -6963,6 +7046,8 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     document.getElementById("fDesc").value = editing ? autoDesc(editing) : "";
     document.getElementById("fIcon").value = editing ? (editing.customIcon || "") : "";
     document.getElementById("fIconSearch").value = "";
+    // 尺寸提醒回到默认文案（上一次上传的「已上传 512×512」不该留着）
+    setIconHint("");
     document.getElementById("fDocker").checked = editing ? (editing.source === "docker") : false;
     document.getElementById("hdGallery").style.display = "none";
     updateEditIconPreview();

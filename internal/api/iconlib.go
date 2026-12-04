@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"justnav/internal/icons"
 	"justnav/internal/svgscan"
 )
 
@@ -76,4 +78,76 @@ func (s *Server) handleIconGet(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 	}
 	w.Write(body)
+}
+
+// handleCustomIconUpload 用户自己上传图标：POST /api/icons/upload（multipart，字段 file）
+// 落盘在 <data>/custom-icons，文件名是内容哈希 —— 同一张图传两次只存一份。
+func (s *Server) handleCustomIconUpload(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := s.storeFor(w, r); !ok {
+		return
+	}
+	if s.CustomIcons == nil {
+		writeErr(w, http.StatusInternalServerError, "自定义图标未启用")
+		return
+	}
+	// 请求体上限比文件上限略大（multipart 有边界和表单开销）
+	limit := int64(icons.MaxCustomBytes) + (1 << 20)
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if err := r.ParseMultipartForm(limit); err != nil {
+		writeErr(w, http.StatusBadRequest, "上传内容过大或格式不对")
+		return
+	}
+	f, _, err := r.FormFile("file")
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "缺少文件字段 file")
+		return
+	}
+	defer f.Close()
+
+	data, err := io.ReadAll(io.LimitReader(f, int64(icons.MaxCustomBytes)+1))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "读取上传内容失败")
+		return
+	}
+	if len(data) > icons.MaxCustomBytes {
+		writeErr(w, http.StatusRequestEntityTooLarge,
+			"图标不能超过 2MB，压一下再传")
+		return
+	}
+
+	saved, err := s.CustomIcons.Save(data)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"icon":           saved, // 前端把 saved.url 写进条目 icon 字段
+		"minRecommendPx": icons.MinRecommendPx,
+		"maxBytes":       icons.MaxCustomBytes,
+	})
+}
+
+// handleCustomIcon 取用户上传的图标：GET /api/icons/custom/<name>
+// 名字只可能是 <16位哈希>.<ext>，别的形式直接 404（路径穿越挡在 CustomStore.Path 里）。
+func (s *Server) handleCustomIcon(w http.ResponseWriter, r *http.Request) {
+	if s.CustomIcons == nil {
+		http.NotFound(w, r)
+		return
+	}
+	name := r.PathValue("name")
+	p, ok := s.CustomIcons.Path(name)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	// 文件名带内容哈希，内容一变名字就变 → 可以放心 immutable
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// 跟 /api/icons/get 一样：SVG 会被浏览器当文档渲染，落盘时已经过 svgscan，
+	// 这里再加一层 sandbox CSP，黑名单漏了也执行不起来。
+	if strings.HasSuffix(name, ".svg") {
+		w.Header().Set("Content-Security-Policy", svgscan.CSP)
+	}
+	http.ServeFile(w, r, p)
 }

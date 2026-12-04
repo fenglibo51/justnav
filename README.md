@@ -100,6 +100,7 @@
 - 🔍 **全局搜索** —— 常驻顶栏：匹配本地条目 / 直接打开网址 / 用百度或谷歌搜；引擎可增删改，`⌘K` 或 `/` 聚焦
 - 🗂️ **分组管理** —— 增删改分组、拖拽排序、分组图标可手动指定；没指定就按组名关键词自动匹配（影音/下载/网络/开发/容器/记账/AI… 共 28 条规则）
 - 🕹️ **拖拽整理** —— 桌面按住卡片拖动排序，手机长按 3 秒进入整理模式
+- 🖼️ **自传图标** —— 编辑卡片时直接上传本地图片（png / jpg / gif / webp / svg，≤2MB），存在服务端 `data/custom-icons/`，容器重建、升级都不丢；上传时会告诉你图片的实际像素，小于 128×128 会提示「会糊」
 
 **外观**
 
@@ -217,7 +218,7 @@ CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o justnav .
 变量                          默认              说明
 ────────────────────────────────────────────────────────────────────────────
 JUSTNAV_PORT                  8522             监听端口
-JUSTNAV_DATA_DIR              ./data           数据目录（条目 + 壁纸缓存）
+JUSTNAV_DATA_DIR              ./data           数据目录（条目 + 壁纸缓存 + 上传的图标）
 JUSTNAV_SITE_NAME             JustNav          站点标题
 JUSTNAV_WALLPAPER             true             是否启用每日壁纸
 JUSTNAV_WALLPAPER_KEEP_DAYS   30               壁纸保留天数
@@ -278,13 +279,20 @@ JUSTNAV_INTERNAL_HOST         （空）            内网 IP/主机名，如 192
   GET    /api/favicon              抓站点 favicon
   GET    /api/icons/search         搜索图标库
   GET    /api/icons/get            取图标
+  POST   /api/icons/upload         上传自己的图标（multipart，字段 file）
+  GET    /api/icons/custom/<name>  取上传的图标（文件名是内容哈希）
 
-  注：这两个接口的内容都来自第三方，而 SVG 会被浏览器当「文档」渲染 ——
-  直接打开这个 URL 时，里面的脚本能读本站 cookie、调写接口。所以两边
-  都会先过一遍 SVG 检查（脚本标签、on* 事件属性、javascript:/data: 伪
-  协议、foreignObject 等），命中就当抓不到处理，回退默认图标；响应本身
-  还带 sandbox CSP 兜底。个别站点的 favicon 如果是带脚本的 SVG，你会看到
-  字母块而不是那个图标，这是故意的。
+  注：上面三个「取图标」的接口内容都来自第三方，而 SVG 会被浏览器当「文档」
+  渲染 —— 直接打开这个 URL 时，里面的脚本能读本站 cookie、调写接口。所以都会
+  先过一遍 SVG 检查（脚本标签、on* 事件属性、javascript:/data: 伪协议、
+  foreignObject 等），命中就当抓不到处理，回退默认图标；响应本身还带 sandbox
+  CSP 兜底。个别站点的 favicon 如果是带脚本的 SVG，你会看到字母块而不是那个
+  图标，这是故意的。
+
+  上传的图标落在 `data/custom-icons/`，文件名是内容的 sha1 前 16 位 —— 同一张
+  图传两次只存一份，内容一变名字就变，所以可以给浏览器发 immutable 长缓存。
+  只认真实的图片内容（看文件头，不看扩展名），单张 ≤2MB、≤100 万像素；带脚本
+  的 SVG 一样被拒。
 
 壁纸
   GET    /api/wallpaper            壁纸元信息 + 缓存列表
@@ -353,6 +361,7 @@ TWC 排第一是因为它一次请求就带全实况和真实当日高低；中�
 data/users/<uid>/nav.json        每个账号自己的条目 + 设置
 data/users/<uid>/wallpaper.jpg   每个账号自己的自定义壁纸
 data/wallpaper/                  Bing 每日缓存（共享，只下一份）
+data/custom-icons/               自己上传的图标（共享，内容哈希命名）
 ```
 
 角色：

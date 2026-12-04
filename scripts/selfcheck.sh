@@ -118,6 +118,19 @@ grep -Fq -- 'var safeHref = safeUrl(href)' "$WEB" && ok "卡片链接仍用严�
   || bad "卡片链接没用严格 safeUrl（data: 可能进 href）"
 grep -Fq -- 'func sanitizeURL(' internal/store/store.go && ok "后端有 URL 方案校验" || bad "后端没挡 javascript:（直接打 API 可绕过前端）"
 
+# ---------- 自定义图标上传（2026-12-04） ----------
+need 'id="btnUploadIcon"' "编辑弹窗有「上传图标」按钮"
+need 'id="fIconFile"' "有隐藏的 file 选择器"
+need 'id="icoHint"' "上传下面有尺寸提醒"
+need '/api/icons/upload' "前端调上传接口"
+grep -Fq -- 'customSubdir' internal/icons/custom.go && ok "图标落在 <data>/custom-icons（持久化目录）" || bad "缺 customSubdir 常量"
+grep -Fq -- '"custom-icons"' internal/icons/custom.go && ok "目录名 custom-icons" || bad "目录名不是 custom-icons"
+grep -Fq -- 'func (s *Server) handleCustomIconUpload' internal/api/iconlib.go && ok "后端有上传 handler" || bad "缺 handleCustomIconUpload"
+grep -Fq -- '"GET /api/icons/custom/{name}"' internal/api/api.go && ok "定制图标取图路由在" || bad "取图路由没注册"
+grep -Fq -- 'customNameRe = regexp.MustCompile' internal/icons/custom.go && ok "文件名白名单（挡路径穿越）" || bad "自定义图标文件名没做白名单"
+grep -Fq -- 'svgscan.Unsafe(data)' internal/icons/custom.go && ok "上传的 SVG 也过 svgscan" || bad "上传 SVG 没过 svgscan（可执行脚本能落盘）"
+grep -Fq -- 'MaxCustomPixels' internal/icons/custom.go && ok "有像素上限（防解码炸弹）" || bad "缺像素上限"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"

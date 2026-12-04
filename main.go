@@ -99,6 +99,8 @@ func main() {
 		Cfg: cfg, Store: stReg, Wall: wm, Probe: pr,
 		Favicon: fav, Auth: authMgr, Weather: weather.New(), Web: web,
 		IconLib: icons.New(cfg.DataDir),
+		// 用户上传的图标落在 <data>/custom-icons，跟 nav.json 一起持久化
+		CustomIcons: icons.NewCustomStore(cfg.DataDir),
 	})
 	httpSrv := &http.Server{
 		Addr:              ":" + cfg.Port,
