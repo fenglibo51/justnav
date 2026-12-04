@@ -3952,6 +3952,14 @@ html:not([data-wall="none"]) .dlg-in:focus{
   // favicon 不走 <img src>：源站没有图标时浏览器会在控制台刷 404。
   // 改成先 fetch 再由我们决定插不插 <img>，失败静默、零噪声。
   var FAV_CACHE = {};
+  /* 抓取失败的站点冷却 10 分钟（2026-12-04）
+     以前 miss 不缓存 → 每次 render()（点分组状态开关、切分组、增删条目都会触发）
+     都给这些站点重新发 /api/favicon。42 张卡就是 40 个请求，
+     而浏览器对同一域名只有 6 条并发连接 —— 会把连接池占满几十秒，
+     排在这一串后面的其它请求（比如天气刷新）就会被挤到超时。
+     失败的站点本来就没有 favicon，10 分钟内别再去问了。 */
+  var FAV_MISS = {};
+  var FAV_MISS_TTL = 10 * 60 * 1000;
   function faviconAttr(it) {
     if (!LIVE) return "";
     var u = rawUrl(it);
@@ -3999,6 +4007,8 @@ html:not([data-wall="none"]) .dlg-in:focus{
       var u = c.dataset.fav;
       if (!u) { fallbackLetter(); return; }
       if (FAV_CACHE[u]) { apply(FAV_CACHE[u]); return; }
+      // 最近刚失败过的先别问了（等冷却过期，或用户点「重新抓取」清掉）
+      if (FAV_MISS[u] && Date.now() - FAV_MISS[u] < FAV_MISS_TTL) { fallbackLetter(); return; }
 
       fetch("/api/favicon?url=" + encodeURIComponent(u), { signal: AbortSignal.timeout(4000) })
         .then(function (r) {
@@ -4010,7 +4020,10 @@ html:not([data-wall="none"]) .dlg-in:focus{
           FAV_CACHE[u] = url;
           apply(url);
         })
-        .catch(fallbackLetter);
+        .catch(function () {
+          FAV_MISS[u] = Date.now();
+          fallbackLetter();
+        });
     });
   }
   // 判断字符串是不是 Docker 镜像名（历史 adopt 曾把 image 塞进 description，如 ghcr.io/xxx:latest、juku-plus:local）
@@ -7250,6 +7263,7 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
       btn.disabled = true;
       btn.textContent = "抓取中…";
       delete FAV_CACHE[siteUrl];
+      delete FAV_MISS[siteUrl];   // 手动重试要清掉失败冷却，否则点了也没用
       fetch("/api/favicon?url=" + encodeURIComponent(siteUrl) + "&force=1",
             { signal: AbortSignal.timeout(9000) })
         .then(function (r) {

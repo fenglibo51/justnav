@@ -263,6 +263,13 @@ need 'wx-stale' "失败但有旧数据时标成「旧了」，不隐藏"
 grep -Fq -- '.clockcard.wx-stale .ck-wx{opacity:.55}' web/index.html \
   && ok "旧数据只是压淡，看得出来不是实时" || bad "旧数据没有视觉区分"
 
+# ---------- favicon 失败冷却（2026-12-04） ----------
+# 抓取失败的站点以前每次 render 都重抓 → 42 张卡打 40 个请求 → 占满浏览器连接池，
+# 排后面的天气请求被挤到超时（朋友报的「点绿点后天气消失」大概率是这个）。
+need 'var FAV_MISS = {};' "失败站点有冷却表"
+need 'Date.now() - FAV_MISS[u] < FAV_MISS_TTL' "冷却期内不重试"
+need 'delete FAV_MISS[siteUrl];' "「重新抓取」会清掉冷却（否则手动重试无效）"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"
