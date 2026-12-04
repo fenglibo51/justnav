@@ -334,6 +334,14 @@ html:not([data-wall="none"]) .g-acts button[data-act="stat"][data-on="1"]{color:
 }
 .g-acts button:hover{color:var(--ink);border-color:var(--line-2)}
 .g-acts button[data-act="del"]:hover{color:#d4502f;border-color:rgba(212,80,47,.5)}
+/* 分组长按拖拽（2026-12-04）：拿起的那一行浮起来，其他行平滑让位 */
+.nav-i.grp-drag{
+  background:var(--glass-3);border-color:var(--line-2);
+  box-shadow:0 8px 22px rgba(10,16,30,.22);opacity:.96;z-index:6;cursor:grabbing;
+}
+body.grp-dragging{cursor:grabbing;user-select:none}
+body.grp-dragging .nav-i{transition:transform .1s ease}
+body.grp-dragging .nav-i{touch-action:none}
 
 /* ---------- 小对话框 ---------- */
 .dlg{
@@ -4980,10 +4988,19 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
 
     // 2026-11-20：改成算**整条右侧栏**（时钟卡 + widget 槽位），
     // 不再是「时钟卡高度 = 前两组卡片底部」（那样 48 张卡能算到 806px，下方没空间）。
-    // 现在：上沿贴内容区顶部，高度撑满可视区剩余；时钟卡固定 196，其余全给槽位。
-    rail.style.top = Math.round(sr.top - mr.top) + "px";
+    // 现在：上沿贴内容区顶部，高度撑满可视区剩余；时钟卡固定，其余全给槽位。
+    //
+    // ★ 2026-12-04 修：原来直接用 sr.top（#sections 的实时位置）当右栏上沿，
+    //   而 #sections 在 .scroll 里、会随滚动上下跑 —— 于是「滚到中间再收起侧栏」
+    //   时 alignClock 重算一次，右栏就被顶到「当前滚动位置」，工具卡整块往上跳
+    //   （实测滚 500 后收起，rail.top 从 100 变 -178，位移刚好等于当时的滚动量）。
+    //   把滚动量加回去，取的永远是「滚到顶时」的位置，跟滚动无关。
+    var scrollEl = document.getElementById("scroll");
+    var sy = scrollEl ? (scrollEl.scrollTop || 0) : 0;
+    var topPx = sr.top - mr.top + sy;
+    rail.style.top = Math.round(topPx) + "px";
     rail.style.right = Math.round(rightPad) + "px";
-    rail.style.height = Math.round(Math.max(260, mr.bottom - sr.top - 8)) + "px";
+    rail.style.height = Math.round(Math.max(260, mr.height - topPx - 8)) + "px";
     if (colW) rail.style.width = Math.round(colW) + "px";
 
     // 时钟字号：等比例放大到「正好填满内容宽度」（2026-12-04）
@@ -6797,6 +6814,73 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     document.addEventListener("pointercancel", finish);
   })();
 
+  /* 分组长按拖拽排序（2026-12-04）
+     长按 500ms 拿起 → 按住上下拖，实时挪 DOM → 松手提交顺序（复用 commitGroupOrder）。
+     和卡片整理模式是同一套「长按拿起」手感，但互不干扰：
+     分组排序只动侧栏顺序，不进入卡片整理模式。
+     长按期间手指移动超过 8px 就当用户想滚动/点别的，取消长按。 */
+  var grpDragEndAt = 0;
+  (function bindGroupDrag() {
+    var box = document.getElementById("navGroups");
+    if (!box) return;
+    var holdT = 0, dragEl = null, sy0 = 0, sx0 = 0, active = false;
+
+    function abortHold() { clearTimeout(holdT); holdT = 0; }
+
+    box.addEventListener("pointerdown", function (e) {
+      if (!LIVE) return;
+      if (e.button) return;                       // 只认左键 / 触摸
+      var row = e.target.closest(".nav-i");
+      if (!row || e.target.closest(".g-acts")) return;
+      if (row.dataset.g === "__all") return;      // 「全部服务」不是真分组，不参与排序
+      abortHold();
+      sy0 = e.clientY; sx0 = e.clientX;
+      holdT = setTimeout(function () {
+        holdT = 0;
+        active = true;
+        dragEl = row;
+        row.classList.add("grp-drag");
+        document.body.classList.add("grp-dragging");
+        if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) {} }
+        toast("拖动调整分组顺序，松手保存");
+      }, 500);
+    });
+
+    box.addEventListener("pointermove", function (e) {
+      if (!active) {
+        // 长按还没成立时，移动超过阈值 = 滚列表 / 划走，撤销长按
+        if (holdT && (Math.abs(e.clientY - sy0) > 8 || Math.abs(e.clientX - sx0) > 8)) abortHold();
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+      var rows = [].slice.call(box.querySelectorAll(".nav-i")).filter(function (r) {
+        return r !== dragEl && r.dataset.g !== "__all";
+      });
+      var before = null;
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i].getBoundingClientRect();
+        if (e.clientY < r.top + r.height / 2) { before = rows[i]; break; }
+      }
+      if (before) box.insertBefore(dragEl, before);
+      else box.appendChild(dragEl);
+    });
+
+    function finish() {
+      abortHold();
+      if (!active) return;
+      active = false;
+      if (dragEl) dragEl.classList.remove("grp-drag");
+      document.body.classList.remove("grp-dragging");
+      dragEl = null;
+      // 拖完立刻松手会补一个 click，别让它顺带切换分组
+      grpDragEndAt = Date.now();
+      commitGroupOrder();
+    }
+    box.addEventListener("pointerup", finish);
+    box.addEventListener("pointercancel", finish);
+    window.addEventListener("pointerup", finish);
+  })();
+
   function commitGroupOrder() {
     var order = [...document.querySelectorAll("#navGroups .nav-i")]
       .map(function (e) { return e.dataset.g; })
@@ -6804,7 +6888,12 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     if (!LIVE) return;
     api("/api/groups/order", { method: "PUT", body: JSON.stringify({ groups: order }) })
       .then(function (r) { return r.json(); })
-      .then(function (j) { if (j.ok) toast("分组顺序已保存"); })
+      .then(function (j) {
+        if (!j.ok) { toast(j.error || "保存顺序失败"); return; }
+        toast("分组顺序已保存");
+        // 侧栏已经拖好了，内容区要按新顺序重排 —— 不 reload 的话两边对不上
+        reloadData();
+      })
       .catch(function () { toast("保存顺序失败"); });
   }
 

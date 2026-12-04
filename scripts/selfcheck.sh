@@ -193,6 +193,14 @@ need 'var ckEl = document.getElementById("ckTime")' "时间字号由 alignClock 
 need 'ckEl.style.fontSize = Math.max(48' "字号有上下限（窄屏不撑破）"
 grep -Fq -- 'align-items:flex-end' web/index.html && ok "时钟卡仍保持右对齐（没有改成左对齐）" || bad "时钟卡被改成左对齐了 —— 波哥要的是右对齐+左边缘齐平"
 
+# ---------- 分组长按拖拽 + 右栏不随滚动跑（2026-12-04） ----------
+need 'function bindGroupDrag' "分组长按拖拽"
+need '"grp-dragging"' "拖拽态类"
+need 'grpDragEndAt' "拖完那一下 click 要吞掉（不然顺带切分组）"
+need 'Math.abs(e.clientY - sy0) > 8' "长按期间移动超阈值就取消（不抢滚动）"
+need 'sr.top - mr.top + sy' "右栏上沿把滚动量加回来（否则收起侧栏时整栏往上跳）"
+grep -Fq -- 'mr.height - topPx - 8' web/index.html && ok "右栏高度按 topPx 算（不受滚动影响）" || bad "右栏高度还依赖 sr.top（滚动后高度会变）"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"
@@ -416,7 +424,10 @@ grep -Fq -- '#sections{' "$WEB" && bad "#sections 又有了独立样式规则：
 
 echo "== 3.16 时间天气卡对齐 + 图标铺满（2026-11-12）"
 grep -Fq -- 'function alignClock' "$WEB" && ok "时间天气卡尺寸由 alignClock() 按排版算，不写死像素" || bad "alignClock 不见了：时间卡尺寸会退回 CSS 里的兜底值"
-grep -Fq -- 'rail.style.height = Math.round(Math.max(260, mr.bottom - sr.top - 8))' "$WEB" && ok "右侧栏撑满可视区（时钟卡 + 下方卡片槽位）" || bad "右栏高度算法变了/丢了"
+grep -Fq -- 'rail.style.height = Math.round(Math.max(260, mr.height - topPx - 8))' "$WEB" && ok "右侧栏撑满可视区（时钟卡 + 下方卡片槽位）" || bad "右栏高度算法变了/丢了"
+# 2026-12-04：原来是 mr.bottom - sr.top - 8，而 sr（#sections）会随滚动跑 → 收起侧栏时整栏上跳。
+# 现在统一用 topPx（sr.top - mr.top + scrollTop），跟滚动位置无关。
+grep -Fq -- 'mr.bottom - sr.top - 8' "$WEB" && bad "右栏高度又用回 sr.top 了：滚动后收起侧栏会整栏上跳" || ok "右栏高度不再依赖滚动位置"
 grep -Fq -- 'var layers = Math.min(2, secs.length)' "$WEB" && bad "旧的「按两层卡片算时钟卡高度」又回来了（48 张卡会算出 806px，下方没空间放卡片）" || ok "不再按时钟卡吃满内容区高度"
 grep -Fq -- 'mr.right - topA.getBoundingClientRect().right' "$WEB" && ok "右沿对齐右上工具栏右缘" || bad "右沿没跟工具栏对齐"
 grep -Fq -- 'requestAnimationFrame(alignClock)' "$WEB" && ok "render 后重新对齐（筛选/增删条目也不跑偏）" || bad "render 没有触发重排"
