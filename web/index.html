@@ -203,6 +203,9 @@ kbd{
 .nav{margin-top:16px;display:flex;flex-direction:column;gap:2px;overflow-y:auto;min-height:0;flex:1}
 .nav-t{font-size:10.5px;letter-spacing:.14em;color:var(--faint);padding:10px 10px 6px;font-weight:600}
 .nav-i{
+  /* 分组行不需要选中文字；一旦浏览器开始选择，后续的鼠标拖拽会被它接管，
+     表现就是「拖一次之后再拖不动」（2026-12-04） */
+  user-select:none;-webkit-user-select:none;
   display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;
   color:var(--muted);font-size:13.5px;cursor:pointer;border:1px solid transparent;
   min-height:40px;background:none;font-family:inherit;text-align:left;width:100%;
@@ -340,6 +343,7 @@ html:not([data-wall="none"]) .g-acts button[data-act="stat"][data-on="1"]{color:
   box-shadow:0 8px 22px rgba(10,16,30,.22);opacity:.96;z-index:6;cursor:grabbing;
 }
 body.grp-dragging{cursor:grabbing;user-select:none}
+body.grp-dragging *{user-select:none !important;-webkit-user-select:none !important}
 body.grp-dragging .nav-i{transition:transform .1s ease}
 body.grp-dragging .nav-i{touch-action:none}
 
@@ -6834,18 +6838,29 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
        · 已经在 drag-mode 里 → pointerdown 直接拿起，不用再长按
        · 松手只提交顺序（commitGroupOrder），模式保留
        · 退出统一走「完成」按钮 / Esc（exitDragMode 会顺手清分组拖拽态） */
-  var grpDrag = { el: null, active: false, holdT: 0, sy0: 0, sx0: 0 };
-  function grpDragStart(row) {
+  var grpDrag = { el: null, active: false, holdT: 0, sy0: 0, sx0: 0, pid: 0 };
+  function grpDragStart(row, pid) {
     grpDrag.active = true;
     grpDrag.el = row;
+    grpDrag.pid = pid || 0;
     row.classList.add("grp-drag");
     document.body.classList.add("grp-dragging");
+    // 抓住指针：拖出侧栏也一样收得到 move/up（真实鼠标很容易划出边界）
+    if (pid && row.setPointerCapture) {
+      try { row.setPointerCapture(pid); } catch (e) {}
+    }
     if (navigator.vibrate) { try { navigator.vibrate(10); } catch (err) {} }
   }
   function grpDragReset() {
     if (grpDrag.holdT) { clearTimeout(grpDrag.holdT); grpDrag.holdT = 0; }
-    if (grpDrag.el) grpDrag.el.classList.remove("grp-drag");
+    if (grpDrag.el) {
+      if (grpDrag.pid && grpDrag.el.releasePointerCapture) {
+        try { grpDrag.el.releasePointerCapture(grpDrag.pid); } catch (e) {}
+      }
+      grpDrag.el.classList.remove("grp-drag");
+    }
     grpDrag.el = null;
+    grpDrag.pid = 0;
     grpDrag.active = false;
     document.body.classList.remove("grp-dragging");
   }
@@ -6864,18 +6879,23 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
 
       // 已经在整理模式：按住就能拖，不用长按（跟卡片一致）
       if (document.body.classList.contains("drag-mode")) {
-        grpDragStart(row);
+        // 阻止浏览器开始原生文本选择 —— 选中文字以后鼠标事件会被它吃掉，
+        // 表现就是「松过一次手之后就再也拖不动了」（2026-12-04 修）
+        if (e.cancelable) e.preventDefault();
+        grpDragStart(row, e.pointerId);
         return;
       }
       if (grpDrag.holdT) clearTimeout(grpDrag.holdT);
+      var pid = e.pointerId;
       grpDrag.holdT = setTimeout(function () {
         grpDrag.holdT = 0;
         setDragMode(true);       // 进整理模式（卡片和分组共用同一个模式）
-        grpDragStart(row);
+        grpDragStart(row, pid);
       }, 500);
     });
 
-    box.addEventListener("pointermove", function (e) {
+    // move / up 挂在 document 上：拖出侧栏、甚至拖到内容区上方也要跟手
+    document.addEventListener("pointermove", function (e) {
       if (!grpDrag.active) {
         // 长按还没成立时移动超过阈值 = 想滚列表，撤销长按
         if (grpDrag.holdT &&
@@ -6894,9 +6914,12 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
         var r = rows[i].getBoundingClientRect();
         if (e.clientY < r.top + r.height / 2) { before = rows[i]; break; }
       }
-      if (before) box.insertBefore(grpDrag.el, before);
-      else box.appendChild(grpDrag.el);
-    });
+      if (before) {
+        if (before !== grpDrag.el.nextSibling) box.insertBefore(grpDrag.el, before);
+      } else if (box.lastElementChild !== grpDrag.el) {
+        box.appendChild(grpDrag.el);
+      }
+    }, { passive: false });
 
     function finish() {
       if (grpDrag.holdT) { clearTimeout(grpDrag.holdT); grpDrag.holdT = 0; }
@@ -6906,9 +6929,8 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
       grpDragEndAt = Date.now();
       commitGroupOrder();
     }
-    box.addEventListener("pointerup", finish);
-    box.addEventListener("pointercancel", finish);
-    window.addEventListener("pointerup", finish);
+    document.addEventListener("pointerup", finish);
+    document.addEventListener("pointercancel", finish);
   })();
 
   function commitGroupOrder() {
