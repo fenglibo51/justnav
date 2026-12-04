@@ -766,12 +766,16 @@ grep -Fq 'Widgets []string' internal/store/store.go && ok "Settings 有 Widgets 
 grep -Fq 'func sanitizeWidgets' internal/store/store.go && ok "有白名单过滤" || bad "缺 sanitizeWidgets"
 grep -Fq 'if len(d.Settings.Widgets) == 0 && d.Settings.Widget != ""' internal/store/store.go && ok "老数据迁移到数组" || bad "老 widget 设置会丢"
 
-# ---------- 主滚动条：静止隐藏 ----------
+# ---------- 滚动条：静止隐藏、滚起来才显形 ----------
 need '.scroll.is-scrolling{scrollbar-color:var(--line-2) transparent}' "滚动时才显形（Firefox 分支）"
 need '.scroll.is-scrolling::-webkit-scrollbar-thumb{background-color:var(--line-2)}' "滚动时才显形（WebKit 分支）"
 need 'function bindScrollFade' "滚动事件绑定"
-need '}, 700);' "停手 700ms 淡回去"
+# 2026-12-04 改成委托 + WeakMap 记定时器，触发的还是 700ms 后摘 class
+need 'is-scrolling"); }, 700' "停手 700ms 淡回去"
 need 'scrollbar-width:thin;scrollbar-color:transparent transparent' "静止态完全透明"
+# 右侧 widget 列也要淡出（之前那条 4px 白杠是常显的）
+need '.widget-slot.is-scrolling::-webkit-scrollbar-thumb{background-color:rgba(255,255,255,.22)}' "widget 列滚动条也是滚起来才显形"
+need 'sc.classList.contains("widget-slot")' "滚动淡出覆盖 widget 列（委托判定里有它）"
 
 # ---------- 下载器 ----------
 [ -f internal/downloader/downloader.go ] && ok "downloader 包存在（qb/tr 走后端代理）" || bad "internal/downloader/ 不见了"

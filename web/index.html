@@ -7,7 +7,7 @@
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/assets/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-<title>JustNav · 原型</title>
+<title>JustNav · 只是个导航</title>
 <!-- 首屏防闪（2026-11-19）
      html 标签上的 data-wall 默认是 none，等于浅色主题；JS 要等脚本跑完、
      再拉到壁纸数据才切成 daily（暗玻璃）。中间那 100~300ms 就是波哥看到的
@@ -905,14 +905,25 @@ body.drag-mode .drag-done{opacity:1;pointer-events:auto;transform:translateY(0)}
   overflow-y:auto;
   overflow-x:hidden;
   overscroll-behavior:contain;
+  /* 滚动条静止时隐形，滚起来才显形（.is-scrolling 由 JS 加，停手 700ms 后摘掉）
+     —— 跟左侧内容区 .scroll 一套逻辑。只改颜色不改宽度，槽位一直占着，
+     显隐不会让右侧卡片左右跳。2026-12-04：之前这条 4px 白杠是常显的。 */
   scrollbar-width:thin;
+  scrollbar-color:transparent transparent;
   border-radius:var(--radius-lg);
 }
 .widget-slot.on{display:flex}
 .widget-slot > *{flex:0 0 auto}   /* 每张卡按自己内容高度，别被拉伸 */
 .widget-slot::-webkit-scrollbar{width:4px}
-.widget-slot::-webkit-scrollbar-thumb{background:rgba(255,255,255,.22);border-radius:2px}
+.widget-slot::-webkit-scrollbar-thumb{
+  background-color:transparent;border-radius:2px;
+  transition:background-color .28s ease;
+}
 .widget-slot::-webkit-scrollbar-track{background:transparent}
+.widget-slot.is-scrolling{scrollbar-color:rgba(255,255,255,.22) transparent}
+.widget-slot.is-scrolling::-webkit-scrollbar-thumb{background-color:rgba(255,255,255,.22)}
+html[data-wall="none"] .widget-slot.is-scrolling{scrollbar-color:rgba(16,20,32,.22) transparent}
+html[data-wall="none"] .widget-slot.is-scrolling::-webkit-scrollbar-thumb{background-color:rgba(16,20,32,.22)}
 
 /* ---------- Widget: 日历（2026-11-20） ---------- */
 /* ---------- Widget: 日历 / 下载（2026-11-20） ----------
@@ -4554,17 +4565,20 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     weather: { name: "天气", render: renderWeather, onShow: function () { loadForecast(); } },
   };
 
-  /* 主滚动区：滚动条静止时隐藏，滚起来才显形（2026-11-20）
-     只挂/摘 class，不碰宽度 —— 滚动条槽位始终占位，所以内容不会左右跳。 */
+  /* 滚动条静止时隐藏，滚起来才显形（2026-11-20）
+     只挂/摘 class，不碰宽度 —— 滚动条槽位始终占位，所以内容不会左右跳。
+     2026-12-04：原来只绑了左侧 #scroll，右侧 widget 列漏了，那条 4px 白杠常显。
+     改成一次委托覆盖两者 —— 卡片是重绘时重建的节点，绑在元素上会随重建失效。 */
   (function bindScrollFade() {
-    var sc = document.getElementById("scroll");
-    if (!sc) return;
-    var t = 0;
-    sc.addEventListener("scroll", function () {
+    var timers = new WeakMap();
+    document.addEventListener("scroll", function (e) {
+      var sc = e.target;
+      if (!sc || !sc.classList) return;
+      if (sc.id !== "scroll" && !sc.classList.contains("widget-slot")) return;
       if (!sc.classList.contains("is-scrolling")) sc.classList.add("is-scrolling");
-      clearTimeout(t);
-      t = setTimeout(function () { sc.classList.remove("is-scrolling"); }, 700);
-    }, { passive: true });
+      clearTimeout(timers.get(sc));
+      timers.set(sc, setTimeout(function () { sc.classList.remove("is-scrolling"); }, 700));
+    }, { passive: true, capture: true });   // scroll 不冒泡，靠捕获阶段收
   })();
 
   // 2026-11-20 支持多张卡片：每个 key 一个 .wg-holder 容器，按 SET.widgets 的顺序排。
