@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"justnav/internal/icons"
+	"justnav/internal/store"
 	"justnav/internal/svgscan"
 )
 
@@ -125,6 +126,60 @@ func (s *Server) handleCustomIconUpload(w http.ResponseWriter, r *http.Request) 
 		"icon":           saved, // 前端把 saved.url 写进条目 icon 字段
 		"minRecommendPx": icons.MinRecommendPx,
 		"maxBytes":       icons.MaxCustomBytes,
+	})
+}
+
+// handleCustomIconCleanup 清理没有被任何条目引用的自定义图标：POST /api/icons/cleanup
+// 「引用」按所有账号的 nav.json 里 icon 字段是否以 /api/icons/custom/ 开头统计。
+func (s *Server) handleCustomIconCleanup(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := s.storeFor(w, r); !ok {
+		return
+	}
+	if s.CustomIcons == nil {
+		writeErr(w, http.StatusInternalServerError, "自定义图标未启用")
+		return
+	}
+	ids := make([]string, 0, 4)
+	if s.Cfg.AuthEnabled && s.Auth != nil {
+		for _, pu := range s.Auth.List() {
+			ids = append(ids, pu.ID)
+		}
+	} else {
+		ids = append(ids, store.LocalUserID)
+	}
+
+	used := map[string]bool{}
+	for _, uid := range ids {
+		st, err := s.Store.For(uid)
+		if err != nil {
+			// ⚠️ 读不出某个账号的数据就整体放弃清理。
+			// 这时它的图标在内存里看着「没人引用」，真删了就是删用户数据。
+			writeErr(w, http.StatusConflict,
+				"有账号的数据读不出来（"+uid+"），为了不误删先不清理")
+			return
+		}
+		for _, it := range st.List() {
+			if name, ok := strings.CutPrefix(it.Icon, icons.CustomURLPrefix); ok && name != "" {
+				used[name] = true
+			}
+		}
+	}
+
+	var dead []string
+	total := 0
+	for _, name := range s.CustomIcons.List() {
+		total++
+		if !used[name] {
+			dead = append(dead, name)
+		}
+	}
+	removed, freed := s.CustomIcons.Remove(dead)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"total":   total,
+		"kept":    total - removed,
+		"removed": removed,
+		"freed":   freed,
 	})
 }
 

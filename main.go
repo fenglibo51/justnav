@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // 把时区库编进二进制，scratch 镜像里 TZ 才会生效
@@ -140,9 +141,19 @@ func main() {
 				}
 				mode := st.Snapshot().Settings.NetMode
 				for _, it := range st.List() {
-					u := it.Internal
-					if mode == "out" && it.External != "" {
-						u = it.External
+					// ★ 外网模式只认外网地址。
+					//   原来写的是「外网模式且有外网地址就用外网，否则退回内网」，
+					//   结果没配外网的卡片照样能显示「在线」—— 用户根本分不清哪些
+					//   条目其实从没配过外网，只能一个个点开试（2026-12-04 报的）。
+					//   现在没配外网就不进探测列表，前端按「未配外网」单独标出来。
+					var u string
+					if mode == "out" {
+						u = strings.TrimSpace(it.External)
+						if u == "" {
+							continue
+						}
+					} else {
+						u = it.Internal
 					}
 					out = append(out, probe.Target{ID: uid + ":" + it.ID, URL: u})
 				}

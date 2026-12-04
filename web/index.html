@@ -215,7 +215,21 @@ kbd{
   box-shadow:inset 0 1px 0 rgba(255,255,255,var(--shine));
 }
 .nav-i .n{margin-left:auto;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
-.nav-i[aria-selected="true"] .n{color:var(--accent-ink)}
+/* 选中行后面的数字原来跟着 --accent-ink 变成蓝色，跟整套配色不搭（2026-12-04 波哥指出）。
+   改成跟随行文字颜色、压一点透明度 —— 层级还在，不再是突兀的一块蓝。 */
+.nav-i[aria-selected="true"] .n{color:inherit;opacity:.66}
+/* 分组状态胶囊（2026-12-04）：挂在分组名后面，点一下切这个分组的通断状态呈现。
+   关掉后探测照跑，只是这些卡片不显示灰图标/黄线/状态点；设置里的「连接状态」弹窗随时能看。 */
+.nav-cap{
+  margin-left:6px;flex:0 0 auto;font-family:inherit;font-size:9.5px;line-height:1;
+  padding:3px 6px;border-radius:99px;cursor:pointer;letter-spacing:.02em;
+  background:transparent;border:1px solid var(--line);color:var(--faint);
+  transition:background .15s,color .15s,border-color .15s,opacity .15s;
+}
+.nav-cap:hover{color:var(--ink);border-color:var(--line-2);background:var(--glass-2)}
+.nav-cap[data-on="1"]{color:#3f8f5f;border-color:rgba(63,143,95,.45);background:rgba(63,143,95,.12)}
+html:not([data-wall="none"]) .nav-cap[data-on="1"]{color:#8fe0ac;border-color:rgba(143,224,172,.35);background:rgba(143,224,172,.10)}
+.nav-cap[data-on="0"]{opacity:.5}
 
 .overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:2px}
 .ov{background:var(--glass-2);border:1px solid var(--line);border-radius:11px;padding:9px 10px;min-width:0}
@@ -296,6 +310,7 @@ kbd{
 .app.side-min .searchbtn > span,
 .app.side-min .searchbtn .kbd,
 .app.side-min .nav-i > span,
+.app.side-min .nav-cap,
 .app.side-min .overview,
 .app.side-min .side-foot{display:none}
 /* 收起态保留「分组 + 加号」那一行的高度，只把「分组」二字藏掉、+ 居中。
@@ -1548,7 +1563,10 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
 }
 /* 顶部 5px 留白放在面板内部，既拉开视觉距离又不制造死区 */
 .wall-thumbs::before{content:"";position:absolute;left:0;right:0;top:0;height:5px;pointer-events:none}
-.wm-daily:hover .wall-thumbs,
+/* 悬停展开缩略图面板（2026-12-04 加了 350ms 延迟）
+   原来纯 CSS :hover 立刻就弹 —— 鼠标划过去也弹，把下面的设置全盖住。
+   现在由 JS 挂 .open：停留 350ms 才开，移开 180ms 后收（给「移进面板」留时间）。 */
+.wm-daily.open .wall-thumbs,
 .wall-thumbs:hover{display:block}
 .wall-thumbs .wt{
   display:flex;align-items:center;gap:9px;padding:6px;border-radius:8px;
@@ -1754,6 +1772,14 @@ html[data-theme="neon"] .ico{box-shadow:0 0 14px rgba(34,211,238,.10),inset 0 1p
   background:#e8901a;box-shadow:0 0 10px rgba(232,144,26,.45);
 }
 .card[data-off="1"] .ico{filter:saturate(.30) brightness(.82)}
+/* 分组关掉「状态呈现」时，整组卡片恢复成正常样子（不灰、不画黄线）。
+   卡片上的状态点由 JS 决定渲不渲染，这里只管那两处纯 CSS 的视觉。2026-12-04 */
+.sect[data-nostat="1"] .card[data-off="1"]::before{display:none}
+.sect[data-nostat="1"] .card[data-off="1"] .ico{filter:none}
+/* 「未配外网」：外网模式下只填了内网地址的条目。用虚线点 + 不灰化 ——
+   它不是「连不上」，是「压根没得连」，跟未响应必须一眼分开（2026-12-04） */
+.stat[data-off="3"]{color:var(--faint);background:transparent;border:1px dashed var(--line-2);font-weight:500}
+.stat[data-off="3"] i{background:transparent;border:1.5px dashed var(--faint);box-shadow:none}
 .tag{margin-left:auto;font-size:10px;color:var(--faint);border:1px solid var(--line);
   border-radius:6px;padding:2px 6px;white-space:nowrap}
 
@@ -2656,6 +2682,11 @@ html:not([data-wall="none"]) .dlg-in:focus{
       <div class="tp-h">下方卡片</div>
       <!-- 勾选控制显示，↑↓ 调上下顺序（顺序 = 右侧栏从上往下的排布） -->
       <div class="wg-list" id="wgList"></div>
+      <div class="tp-h">维护</div>
+      <div class="wall-acts">
+        <button class="wall-btn" id="btnCleanIcons" title="删掉没有任何卡片引用的自己上传的图标">清理无用图标</button>
+      </div>
+      <div class="wall-meta" id="cleanMeta"></div>
       <button class="hidden-entry" id="btnHiddenEntry" style="display:none">
         <span class="he-l">隐藏区</span>
         <span class="he-n" id="hiddenCount">0 个</span>
@@ -3085,6 +3116,8 @@ html:not([data-wall="none"]) .dlg-in:focus{
     if (st.engineId) SET.engineId = st.engineId;
     // 壁纸模式以服务端为准（换设备/换浏览器也跟着账号走）
     if (st.wall) state.wall = st.wall;
+    // 哪些分组不显示通断状态（胶囊开关，跨设备跟着账号走）
+    SET.statusOff = Array.isArray(st.statusOffGroups) ? st.statusOffGroups.slice() : [];
     if (st.weather && st.weather.city) {
       SET.weather = st.weather;
       var ci = document.getElementById("cityInput");
@@ -3384,6 +3417,54 @@ html:not([data-wall="none"]) .dlg-in:focus{
       .catch(function () { toast("刷新失败，稍后再试"); });
   });
 
+  document.getElementById("btnCleanIcons").addEventListener("click", function () {
+    if (!LIVE) { toast("离线演示模式，清理需要后端"); return; }
+    var btn = this, label = btn.textContent;
+    var meta = document.getElementById("cleanMeta");
+    btn.disabled = true;
+    btn.textContent = "清理中…";
+    // 后端只删「所有账号的条目都没引用」的文件；某个账号数据读不出来会整体放弃
+    api("/api/icons/cleanup", { method: "POST", body: "{}" })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (!res.ok) {
+          if (meta) meta.textContent = res.j.error || "清理失败";
+          toast(res.j.error || "清理失败");
+          return;
+        }
+        var j = res.j || {};
+        var kb = j.freed ? (j.freed / 1024).toFixed(1) + " KB" : "0 KB";
+        if (meta) {
+          meta.textContent = j.removed
+            ? ("已删 " + j.removed + " 个没人引用的图标，释放 " + kb + " · 保留 " + j.kept + " 个")
+            : ("没有需要清理的图标（目录里共 " + (j.total || 0) + " 个，都在用）");
+        }
+        toast(j.removed ? "已清理 " + j.removed + " 个图标" : "没有可清理的图标");
+      })
+      .catch(function () { toast("清理请求失败"); })
+      .then(function () { btn.disabled = false; btn.textContent = label; });
+  });
+
+  /* 「每日 4K」悬停面板：延迟 350ms 再展开（2026-12-04）
+     原来是纯 CSS :hover，鼠标只是划过去也会秒弹，把下面的设置全盖住。 */
+  (function bindWallThumbHover() {
+    var box = document.querySelector(".wm-daily");
+    if (!box) return;
+    var openT = 0, closeT = 0;
+    box.addEventListener("mouseenter", function () {
+      clearTimeout(closeT);
+      openT = setTimeout(function () { box.classList.add("open"); }, 350);
+    });
+    box.addEventListener("mouseleave", function () {
+      clearTimeout(openT);
+      closeT = setTimeout(function () { box.classList.remove("open"); }, 180);
+    });
+    // 面板里点过缩略图就收起来，别一直挡着下面的设置
+    box.addEventListener("click", function (e) {
+      if (e.target.closest(".wt")) box.classList.remove("open");
+    });
+  })();
+
   /* 「回到今日」：手动点过缩略图/换一张之后，wpi 就钉在那一张上了，刷新也还是它。
      这个按钮把 wpi 归零 —— 后端按日期倒序返回，0 就是最新那张，等于恢复每日轮换。 */
   document.getElementById("btnWallToday").addEventListener("click", function () {
@@ -3438,10 +3519,18 @@ html:not([data-wall="none"]) .dlg-in:focus{
     //   是不可信输入。id 进 data-g 属性、label 进可见文本，两处都必须转义，
     //   否则分组名叫 <img src=x onerror=...> 就能在侧栏执行任意 JS。
     //   注意 state.group === id 的比较仍用原始值，不能拿转义后的比。
+    // 分组名后面的状态胶囊：只有真实分组才有（「全部服务」是聚合视图，不挂）。
+    // 点一下切这个分组的通断状态呈现 —— 关掉只是不画，探测照跑。
+    var cap = editable
+      ? '<button type="button" class="nav-cap" data-cap="status" data-on="' +
+        (groupStatOn(id) ? "1" : "0") + '" title="' +
+        (groupStatOn(id) ? "这个分组正在显示通断状态，点击隐藏" : "这个分组没显示通断状态，点击显示") +
+        '" aria-label="切换通断状态呈现" aria-pressed="' + (groupStatOn(id) ? "true" : "false") + '">状态</button>'
+      : '';
     return '<div class="nav-i" role="button" tabindex="0" data-g="' + esc(id) + '" aria-selected="' +
       (state.group === id ? "true" : "false") + '">' + svg(ic) +
       '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
-      esc(label) + '</span><span class="n">' + n + '</span>' + acts + '</div>';
+      esc(label) + '</span>' + cap + '<span class="n">' + n + '</span>' + acts + '</div>';
   }
   function buildNav(){
     var html = '<div class="nav-t-row"><span class="t">分组</span>' +
@@ -3452,6 +3541,9 @@ html:not([data-wall="none"]) .dlg-in:focus{
 
     elNav.querySelectorAll(".nav-i").forEach(function(b){
       b.addEventListener("click", function(e){
+        // 状态胶囊：独立开关，不能连带切换分组
+        var cap = e.target.closest(".nav-cap");
+        if (cap) { e.stopPropagation(); toggleGroupStat(b.dataset.g); return; }
         var act = e.target.closest("[data-act]");
         if (act) { e.stopPropagation(); groupAction(act.dataset.act, b.dataset.g, b); return; }
         select(b.dataset.g);
@@ -3514,14 +3606,41 @@ html:not([data-wall="none"]) .dlg-in:focus{
     var raw = rawUrl(it);
     return String(raw).replace(/^https?:\/\//i, "").replace(/\/+$/, "");
   }
-  // 三态：0 在线 / 1 未响应 / 2 还没探测到
+  // 三态：0 在线 / 1 未响应 / 2 还没探测到 / 3 未配外网
   function statusOf(it) {
+    // 外网模式下只填了内网地址的条目：本来就没得连，不能拿内网结果冒充在线。
+    // 单独给一个「未配外网」，用户一眼能看出哪些收录的卡片还没补外网地址。
+    if (state.net === "out" && !String(it.oe || "").trim()) {
+      return { code: "3", text: "未配外网", tip: "这个条目只填了内网地址，外网模式下没东西可连" };
+    }
     var st = it.id ? STATUS[it.id] : null;
     if (!st) return { code: "2", text: "待检测" };
     if (st.online && st.pending) {
       return { code: "0", text: "在线", tip: "上次探测失败，正在重试（" + st.fails + "/" + st.threshold + "）" };
     }
     return st.online ? { code: "0", text: "在线" } : { code: "1", text: "未响应" };
+  }
+
+  // 分组的「通断状态呈现」开关（2026-12-04）：默认全开，关掉的分组名存在 SET.statusOff。
+  // 只影响「画不画」，探测服务一直在跑 —— 点一下胶囊就能立刻看回来。
+  function groupStatOn(g) {
+    if (!g) return true;
+    var off = (SET && SET.statusOff) || [];
+    return off.indexOf(g) === -1;
+  }
+  function toggleGroupStat(g) {
+    if (!LIVE) { toast("离线演示模式，改不了"); return; }
+    var off = ((SET && SET.statusOff) || []).slice();
+    var i = off.indexOf(g);
+    if (i >= 0) {
+      off.splice(i, 1);
+    } else {
+      off.push(g);
+    }
+    SET.statusOff = off;
+    saveSettings({ statusOffGroups: off });
+    buildNav(); render(); paintStatuses();
+    toast(i >= 0 ? "「" + g + "」恢复显示通断状态" : "「" + g + "」不再显示通断状态（探测照常在跑）");
   }
   // 内置高清服务图标库（SVG 矢量圆角方块，零外部依赖、4 倍放大也不糊）
   function makeHdSvg(c1, c2, body) {
@@ -3689,14 +3808,17 @@ html:not([data-wall="none"]) .dlg-in:focus{
     return "";
   }
 
-  function cardHTML(it) {
+  // groupName 单独传：DATA 里的 item 本身不带分组名，得由外层分组循环给进来
+  function cardHTML(it, groupName) {
+    var gname = groupName || it.g || "";
     var st = statusOf(it);
     var href = rawUrl(it);
     // 2026-11-19 全局取消 1×1：历史数据里就算还存着 compact，渲染也一律按 1×2，
     // 免得出现「编辑框已经没有这个选项，首页却还有小方块」的错位。
     var size = "normal";
     // 状态灯只在 docker 容器上显示；普通网站不给灯（波哥要求）
-    var showStat = (it.source === "docker");
+    // 分组关掉「状态呈现」时，整组都不画（胶囊点一下就能开回来）
+    var showStat = (it.source === "docker") && groupStatOn(gname);
 
     var dText = autoDesc(it);
     // 名称/描述/标签都来自用户输入（手动填的，或 Docker 的 nav.* 标签），
@@ -3715,6 +3837,7 @@ html:not([data-wall="none"]) .dlg-in:focus{
 
     return '<div class="card" role="button" tabindex="0" data-id="' + esc(it.id || "") +
       '" data-href="' + esc(safeHref) + '" data-n="' + esc(it.n) + '" data-off="' + esc(st.code) + '"' +
+      ' data-g="' + esc(gname) + '" data-oe="' + esc(it.oe || "") + '"' +
       ' data-size="' + esc(size) + '" data-fav="' + esc(faviconAttr(it)) + '"' +
       ' data-custom-icon="' + esc(it.customIcon || "") + '">' +
       '<div class="card-top"><div class="ico no-img" data-h="' + esc(it.h) + '">' + svg(it.ic) + '</div>' +
@@ -3760,9 +3883,10 @@ html:not([data-wall="none"]) .dlg-in:focus{
       if (!items.length) return;
       shown += items.length;
       // data-group 属性 + h2 可见文本，两处都是分组名，都要转义
-      html += '<section class="sect" data-group="' + esc(s.g) + '"><div class="sect-h"><h2>' + esc(s.g) +
+      html += '<section class="sect" data-group="' + esc(s.g) + '"' +
+        (groupStatOn(s.g) ? '' : ' data-nostat="1"') + '><div class="sect-h"><h2>' + esc(s.g) +
         '</h2><span class="cnt">' + items.length + '</span><div class="rule"></div></div>' +
-        '<div class="grid">' + items.map(cardHTML).join("") + '</div></section>';
+        '<div class="grid">' + items.map(function (x) { return cardHTML(x, s.g); }).join("") + '</div></section>';
     });
     elSections.innerHTML = html;
     if (!shown) paintEmpty(q);
@@ -3789,14 +3913,17 @@ html:not([data-wall="none"]) .dlg-in:focus{
     DATA.forEach(function (s) {
       s.items.forEach(function (it) {
         if (it.source !== "docker") return;
-        var st = it.id ? STATUS[it.id] : null;
-        if (!st) return;
-        if (st.online) on++; else off++;
+        // ★ 口径跟卡片一致：走 statusOf，这样外网模式下「未配外网」也算进未响应
+        //   （数它是因为它是「你该去补外网」的项，不数就永远看不见缺口）。
+        //   还在「待检测」的不计入 —— 那个既不是好也不是坏。
+        var st = statusOf({ id: it.id, oe: it.oe });
+        if (st.code === "0") on++;
+        else if (st.code === "1" || st.code === "3") off++;
       });
     });
     var a = document.getElementById("ovOn"), b = document.getElementById("ovOff");
-    // 一条探测结果都没有时显示「–」而不是 0：0 会被读成「全都挂了」
-    var hasStatus = Object.keys(STATUS).length > 0;
+    // 一个数都没算出来时显示「–」而不是 0：0 会被读成「全都挂了」
+    var hasStatus = (on + off) > 0;
     if (a) a.textContent = hasStatus ? on : "–";
     if (b) b.textContent = hasStatus ? off : "–";
     // 0 未响应是好事，不该用告警色
@@ -3818,28 +3945,33 @@ html:not([data-wall="none"]) .dlg-in:focus{
       var c = cards[i];
       var id = c.dataset.id;
       if (!id) continue;
-      var st = statusOf({ id: id });
+      // 分组关掉了状态呈现、或者这张卡本来就没有状态点（非 docker）→ 一个字都不碰。
+      // ★ 必须在写 data-off 之前判：否则会把「未配外网/在线」覆盖成「待检测」。
+      var sec = c.closest(".sect");
+      if (sec && sec.dataset.nostat === "1") continue;
+      var stat = c.querySelector(".stat");
+      if (!stat) continue;
+      var st = statusOf({ id: id, oe: c.dataset.oe });
       if (c.dataset.off === st.code) continue;   // 状态没变就一个字都不碰
       c.dataset.off = st.code;
-      var stat = c.querySelector(".stat");
-      if (!stat) continue;                       // 非 docker 条目本来就没有状态点
       stat.setAttribute("data-off", st.code);
       stat.setAttribute("title", st.tip || st.text);
       stat.setAttribute("aria-label", st.text);
       var lbl = stat.querySelector("span");
       if (lbl) lbl.textContent = st.text;
     }
-    // 侧栏「N 在线 / M 未响应」（口径跟 render 里一致）
+    // 侧栏「N 在线 / M 未响应」（口径跟 render 里一致：未配外网也算未响应）
     var onAll = 0, offAll = 0;
     (DATA || []).forEach(function (s) {
       s.items.forEach(function (it) {
-        var st = it.id ? STATUS[it.id] : null;
-        if (!st) return;
-        if (st.online) onAll++; else offAll++;
+        if (it.source !== "docker") return;   // 统计只算 docker（跟卡片一致）
+        var st = statusOf({ id: it.id, oe: it.oe });
+        if (st.code === "0") onAll++;
+        else if (st.code === "1" || st.code === "3") offAll++;
       });
     });
     var a = document.getElementById("ovOn"), b = document.getElementById("ovOff");
-    var hasStatus = Object.keys(STATUS).length > 0;
+    var hasStatus = (onAll + offAll) > 0;
     if (a) a.textContent = hasStatus ? onAll : "–";
     if (b) b.textContent = hasStatus ? offAll : "–";
     var ovOff = b && b.closest(".ov");

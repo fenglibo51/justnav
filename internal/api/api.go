@@ -95,6 +95,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/icons/get", s.handleIconGet)
 	// 用户自己上传的图标：上传走 POST，取图走 /api/icons/custom/<hash>.<ext>
 	mux.HandleFunc("POST /api/icons/upload", s.handleCustomIconUpload)
+	mux.HandleFunc("POST /api/icons/cleanup", s.handleCustomIconCleanup)
 	mux.HandleFunc("GET /api/icons/custom/{name}", s.handleCustomIcon)
 	mux.HandleFunc("POST /api/items/bulk", s.handleItemsBulk)
 	mux.HandleFunc("POST /api/items", s.handleUpsert)

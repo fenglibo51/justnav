@@ -39,6 +39,9 @@ const (
 	// MinRecommendPx 低于这个边长就不太够看，前端据此提示
 	MinRecommendPx = 128
 
+	// CustomURLPrefix 自定义图标的站内前缀，条目 icon 字段里存的就是它 + 文件名
+	CustomURLPrefix = "/api/icons/custom/"
+
 	customSubdir = "custom-icons"
 )
 
@@ -89,7 +92,7 @@ func (c *CustomStore) Save(data []byte) (CustomSaved, error) {
 	final := filepath.Join(c.dir, name)
 	// 同一张图重复上传：文件已经在就跳过写盘（不是错误）
 	if st, err := os.Stat(final); err == nil && st.Size() == int64(len(data)) {
-		return CustomSaved{Name: name, URL: "/api/icons/custom/" + name,
+		return CustomSaved{Name: name, URL: CustomURLPrefix + name,
 			Format: ext, Width: w, Height: h, Bytes: len(data)}, nil
 	}
 
@@ -113,8 +116,47 @@ func (c *CustomStore) Save(data []byte) (CustomSaved, error) {
 		os.Remove(tmpName)
 		return CustomSaved{}, err
 	}
-	return CustomSaved{Name: name, URL: "/api/icons/custom/" + name,
+	return CustomSaved{Name: name, URL: CustomURLPrefix + name,
 		Format: ext, Width: w, Height: h, Bytes: len(data)}, nil
+}
+
+// List 返回目录里所有合法图标文件名（没有目录时返回空）。
+func (c *CustomStore) List() []string {
+	ents, err := os.ReadDir(c.dir)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(ents))
+	for _, e := range ents {
+		if e.IsDir() || !customNameRe.MatchString(e.Name()) {
+			continue
+		}
+		out = append(out, e.Name())
+	}
+	return out
+}
+
+// Remove 删掉指定文件，返回删掉的个数和总字节数。
+// 名字不合法的直接跳过 —— 绝不按外部传进来的路径拼 filepath。
+func (c *CustomStore) Remove(names []string) (int, int64) {
+	var n int
+	var bytes int64
+	for _, name := range names {
+		if !customNameRe.MatchString(name) {
+			continue
+		}
+		p := filepath.Join(c.dir, name)
+		st, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		if err := os.Remove(p); err != nil {
+			continue
+		}
+		n++
+		bytes += st.Size()
+	}
+	return n, bytes
 }
 
 // Path 把 URL 里的名字换成磁盘路径。名字非法 / 文件不存在都返回 false。

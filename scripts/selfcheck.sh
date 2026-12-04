@@ -155,6 +155,22 @@ else
   bad "handleWallpaperImage 又是先判 Current()：没 Bing 缓存时自定义图会 404"
 fi
 
+# ---------- 通断状态：分组胶囊 / 外网模式 / 未配外网（2026-12-04） ----------
+need '.app.side-min .nav-cap' "胶囊只在侧栏展开时显示"
+need 'function groupStatOn' "分组级状态开关"
+need 'data-nostat="1"' "关掉的分组标记到 section 上"
+need '"未配外网"' "外网模式下没填外网的条目单独标出"
+need 'if (st.code === "1" || st.code === "3") off' "未配外网计入未响应统计"
+grep -Fq -- 'StatusOffGroups []string' internal/store/store.go && ok "分组开关存进设置" || bad "缺 StatusOffGroups 字段"
+grep -Fq -- 'func sanitizeGroupList' internal/store/store.go && ok "分组列表有过滤" || bad "缺 sanitizeGroupList"
+# 外网模式必须只认外网地址，不能退回内网冒充在线
+grep -Fq -- 'u = strings.TrimSpace(it.External)' main.go && ok "外网模式只认外网地址" || bad "外网模式还在退回内网地址"
+need '.wm-daily.open .wall-thumbs' "悬停面板改成 .open 控制（不再纯 :hover）"
+need 'box.classList.add("open"); }, 350)' "悬停 350ms 才展开"
+need 'id="btnCleanIcons"' "设置里有清理无用图标按钮"
+grep -Fq -- 'func (s *Server) handleCustomIconCleanup' internal/api/iconlib.go && ok "后端有清理接口" || bad "缺 handleCustomIconCleanup"
+grep -Fq -- '为了不误删先不清理' internal/api/iconlib.go && ok "有账号读不出来就放弃清理" || bad "清理缺误删保护"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"

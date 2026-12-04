@@ -79,11 +79,17 @@ type Settings struct {
 	Widget string `json:"widget,omitempty"`
 	// Downloaders 下载器列表（qb / tr）。密码只存这儿，出货给前端时一律抹掉。
 	Downloaders []Downloader `json:"downloaders,omitempty"`
+	// StatusOffGroups 关掉「通断状态呈现」的分组名（灰图标 + 黄线 + 状态点）。
+	// 探测本身照跑，只是这些分组的卡片不显示结果 —— 想临时看就开设置里那个
+	// 「连接状态」弹窗。空 = 全部显示（默认）。
+	// 用组名当 key：分组本身就是按名字标识的（改名就是新组），跟 GroupIcons 一致。
+	StatusOffGroups []string `json:"statusOffGroups,omitempty"`
 }
 
 // Downloader 一台下载器的连接配置。
-//   Type: qb = qBittorrent（.41:8085）、tr = Transmission（.42:9091）
-//   Pass: 明文存 data.json 里（本机文件，0600）。GET 接口永远不回它。
+//
+//	Type: qb = qBittorrent（.41:8085）、tr = Transmission（.42:9091）
+//	Pass: 明文存 data.json 里（本机文件，0600）。GET 接口永远不回它。
 type Downloader struct {
 	ID   string `json:"id"`
 	Name string `json:"name,omitempty"`
@@ -121,6 +127,26 @@ func sanitizeWidgets(in []string) []string {
 		}
 		seen[k] = true
 		out = append(out, k)
+	}
+	return out
+}
+
+// sanitizeGroupList 过滤空串 / 去重 / 限长，顺序保留。
+// 不做「这个分组存不存在」的校验：分组可能临时被删又建回来，
+// 存着的开关状态不该因为一次删除就消失。
+func sanitizeGroupList(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, g := range in {
+		g = strings.TrimSpace(g)
+		if g == "" || seen[g] || utf8.RuneCountInString(g) > MaxGroupName {
+			continue
+		}
+		seen[g] = true
+		out = append(out, g)
+		if len(out) >= 100 {
+			break
+		}
 	}
 	return out
 }
@@ -198,7 +224,7 @@ func (s *Store) Load() error {
 	if len(d.Settings.Widgets) == 0 && d.Settings.Widget != "" && d.Settings.Widget != "none" {
 		d.Settings.Widgets = sanitizeWidgets([]string{d.Settings.Widget})
 	}
-	d.Settings.Widget = ""   // 迁完就清掉，之后只认 Widgets
+	d.Settings.Widget = "" // 迁完就清掉，之后只认 Widgets
 
 	if d.Settings.NetMode == "" {
 		d.Settings.NetMode = "in"
@@ -461,6 +487,10 @@ func (s *Store) SetSettings(patch Settings) error {
 			}
 		}
 		s.data.Settings.Downloaders = patch.Downloaders
+	}
+	// 状态呈现开关（按分组）：整体替换。传 []（非 nil 空数组）= 全部打开。
+	if patch.StatusOffGroups != nil {
+		s.data.Settings.StatusOffGroups = sanitizeGroupList(patch.StatusOffGroups)
 	}
 	s.mu.Unlock()
 	return s.Save()
