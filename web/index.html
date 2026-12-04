@@ -1580,12 +1580,16 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
      → 面板（连同它的 ::before「桥」）一起消失 → 鼠标下方没有元素
      → 面板再也回不来。用伪元素做桥救不了，因为桥本身属于被隐藏的元素。
      所以这里紧贴按钮，视觉间隔靠面板自身的 padding-top 造。 */
-  /* ★ 2026-12-04：原来 left:50% + translateX(-50%) 相对按钮居中，
-     而这个按钮在右上角的设置面板里 —— 310px 宽的面板有一半直接超出视口右边被裁。
-     改成右对齐按钮右边缘，并限制最大宽度不超过视口。 */
-  position:absolute;top:100%;right:0;left:auto;transform:none;
-  display:none;z-index:40;width:310px;max-width:calc(100vw - 24px);
-  max-height:280px;overflow-y:auto;overflow-x:hidden;
+  /* ★ 2026-12-04（第三版）：
+     设置面板为了能滚动加了 overflow-y:auto，结果任何超出它边界的绝对定位子元素
+     都会被裁掉 —— 面板一半内容不见了就是这么来的。
+     所以缩略图面板不能再比设置面板宽：改成和面板同宽、贴左展开，只覆盖在设置项上面。
+     宽度跟着父容器走（100%），换什么屏幕都不会溢出。 */
+  /* 宽度不能跟 grid 单元（.wall-modes 是三列，一格只有 75px）——
+     真实宽度由 JS 按「设置面板内容宽」写进来（见 placeWallThumbs） */
+  position:absolute;top:100%;left:0;transform:none;
+  display:none;z-index:40;width:246px;max-width:none;
+  max-height:min(280px, 50vh);overflow-y:auto;overflow-x:hidden;
   background:#fff;border-radius:12px;padding:12px 7px 7px;
   box-shadow:0 14px 38px rgba(16,20,32,.24),0 1px 3px rgba(16,20,32,.12);
   border:1px solid rgba(16,20,32,.08);
@@ -1606,7 +1610,7 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
 .wall-thumbs .wt:hover{background:rgba(16,20,32,.07)}
 .wall-thumbs .wt[data-on="1"]{background:rgba(59,98,240,.11);box-shadow:inset 0 0 0 1px rgba(59,98,240,.28)}
 .wall-thumbs .wt img{
-  width:76px;height:43px;object-fit:cover;border-radius:6px;flex:0 0 76px;
+  width:56px;height:34px;object-fit:cover;border-radius:5px;flex:0 0 56px;
   background:var(--glass-2);display:block;
 }
 .wall-thumbs .wt-t{min-width:0;display:flex;flex-direction:column;gap:2px}
@@ -3570,11 +3574,26 @@ html:not([data-wall="none"]) .dlg-in:focus{
   /* 「每日 4K」悬停面板：延迟 350ms 再展开（2026-12-04）
      原来是纯 CSS :hover，鼠标只是划过去也会秒弹，把下面的设置全盖住。 */
   (function bindWallThumbHover() {
+    // 面板对齐到「设置面板的内容区」：这两个 .wm-* 容器是 .wall-modes 网格里的一格
+    // （三列，一格才 75px），直接 width:100% 只能得到 75px 一条。2026-12-04
+    function placeWallThumbs(box) {
+      var panel = box.querySelector(".wall-thumbs");
+      var tp = box.closest(".themepop");
+      if (!panel || !tp) return;
+      var cs = getComputedStyle(tp);
+      var padL = parseFloat(cs.paddingLeft || 0), padR = parseFloat(cs.paddingRight || 0);
+      var innerW = Math.max(120, tp.clientWidth - padL - padR);
+      var tpRect = tp.getBoundingClientRect(), bRect = box.getBoundingClientRect();
+      panel.style.width = Math.round(innerW) + "px";
+      panel.style.left = Math.round((tpRect.left + padL) - bRect.left) + "px";
+      panel.style.right = "auto";
+    }
     // 「每日 4K」和「我的图」两套面板同一套手感
     document.querySelectorAll(".wm-daily, .wm-custom").forEach(function (box) {
       var openT = 0, closeT = 0;
       box.addEventListener("mouseenter", function () {
         clearTimeout(closeT);
+        placeWallThumbs(box);
         openT = setTimeout(function () { box.classList.add("open"); }, 350);
       });
       box.addEventListener("mouseleave", function () {
@@ -5914,8 +5933,14 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     // 不是数组而是别的东西，整页渲染直接崩成白屏（卡片 0 张、侧栏 0 项）。
     // 无原型对象没有这条链，任何字符串键都只是普通键。
     var byGroup = Object.create(null), order = [], hid = [];
+    var hidByGroup = Object.create(null);   // 每个分组里有多少条被隐藏了
     (d.items || []).forEach(function (it) {
-      if (it.hidden) { hid.push(it); return; }
+      if (it.hidden) {
+        hid.push(it);
+        var hg = it.group || "未分组";
+        hidByGroup[hg] = (hidByGroup[hg] || 0) + 1;
+        return;
+      }
       var g = it.group || "未分组";
       if (!byGroup[g]) { byGroup[g] = []; order.push(g); }
       byGroup[g].push(mapItem(it));
@@ -5928,6 +5953,16 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     var groups = (d.groups && d.groups.length ? d.groups.slice() : order.slice());
     order.forEach(function (g) {
       if (groups.indexOf(g) < 0) groups.push(g);
+    });
+    // ★ 2026-12-04：条目全被隐藏的分组，侧栏不显示它。
+    //   典型场景：Docker 收录进来的容器都收进了隐藏区，侧栏却挂着一个「未分组 0」
+    //   —— 点进去什么都没有，删又删不掉（后端说里面有 8 个）。隐藏的东西只该在
+    //   设置里的「隐藏区」看到。注意：真正空的分组（一条条目都没有，刚建的那种）
+    //   仍然要显示，否则没法往里拖卡片。
+    groups = groups.filter(function (g) {
+      var vis = (byGroup[g] || []).length;
+      if (vis > 0) return true;
+      return !(hidByGroup[g] > 0);
     });
     DATA = groups.map(function (g) { return { g: g, items: byGroup[g] || [] }; });
     TOTAL = DATA.reduce(function (a, x) { return a + x.items.length; }, 0);
