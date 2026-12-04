@@ -238,8 +238,12 @@ grep -Fq -- 'TestLoadNormalizesEmptyGroup' internal/store/store_test.go \
 
 # ---------- 设置面板 / 悬停面板 / 删除分组（2026-12-04 第四轮） ----------
 need 'max-height:calc(100dvh - 84px);overflow-y:auto' "设置面板能上下滚动（内容再长也不出屏）"
-need 'right:0;left:auto;transform:none' "悬停缩略图面板右对齐，不超出视口"
-need 'max-width:calc(100vw - 24px)' "悬停面板最宽不超过视口"
+# 面板宽度必须按「设置面板内容宽」用 JS 算 —— 它挂在 .wall-modes 三列网格的一格里，
+# 写 width:100% 只有 75px（2026-12-04 实测）
+need 'function placeWallThumbs' "悬停面板按设置面板内容宽定位"
+grep -Fq -- "panel.style.width = Math.round(innerW)" "$WEB" \
+  && ok "面板宽度取设置面板内容宽" || bad "面板宽度没按内容宽算（会变成 75px 一条）"
+grep -Fq -- 'max-height:min(280px, 50vh)' "$WEB" && ok "面板高度限高（不会顶穿视口）" || bad "面板没限高"
 need '(HIDDEN || []).forEach' "删除分组时把隐藏条目也算进去（否则侧栏 0 个、后端 8 个）"
 need 'defTarget' "迁移目标默认给别的分组（不再默认填「未分组」自己）"
 
@@ -534,7 +538,11 @@ grep -Fq -- 'network_mode: none' compose.yaml && ok "采集器跑在无网络模
 
 echo "== 3.20 隐藏区（没有前端的容器不进首页，可恢复）"
 grep -Fq -- 'Hidden bool `json:"hidden,omitempty"`' internal/store/store.go && ok "条目带 hidden 标记（落库，不是只在前端过滤）" || bad "缺少 hidden 字段，隐藏会丢"
-grep -Fq -- 'if (it.hidden) { hid.push(it); return; }' "$WEB" && ok "隐藏条目不进导航页" || bad "隐藏条目仍会渲染"
+grep -Fq -- 'if (it.hidden) {' "$WEB" && grep -Fq -- 'hid.push(it);' "$WEB" \
+  && ok "隐藏条目不进导航页" || bad "隐藏条目仍会渲染"
+# 一条可见条目都没有、但有隐藏条目的分组，侧栏也不该显示（2026-12-04）
+grep -Fq -- 'return !(hidByGroup[g] > 0);' "$WEB" \
+  && ok "只剩隐藏条目的分组不出现在侧栏" || bad "隐藏条目的分组还挂在侧栏（点进去空的、又删不掉）"
 grep -Fq -- 'function paintHidden()' "$WEB" && ok "隐藏区渲染函数" || bad "缺少隐藏区渲染"
 grep -Fq -- 'id="hiddenList"' "$WEB" && ok "设置里有隐藏区列表" || bad "设置里没有隐藏区入口"
 grep -Fq -- 'data-restore=' "$WEB" && ok "隐藏项可一键恢复" || bad "隐藏项无法恢复 —— 手滑就回不来了"
@@ -677,11 +685,11 @@ grep -Fq -- 'function paintWallThumbs' "$WEB" && ok "缩略图渲染函数存在
 grep -Fq -- 'it.dataset.i == null' "$WEB" && ok "点缩略图能切到那一张" || bad "缩略图点了没反应"
 
 echo "== 3.30 壁纸面板 hover 死区 + 日期重复（2026-11-19）"
-# 2026-12-04：定位从「居中」改成「右对齐」了（居中会被右上角裁掉一半），
-# 但 top:100% 这条（不留 hover 死区）必须保留，所以只盯 top:100%。
-grep -Fq -- 'top:100%;right:0;left:auto;transform:none;' "$WEB" \
-  && ok "缩略图面板紧贴按钮（top:100%，不留 hover 死区）+ 右对齐不出屏" \
-  || bad "面板定位被改了：要么留了 hover 死区，要么溢出屏幕"
+# 2026-12-04：定位方式又变了一次（宽度改成 JS 按设置面板内容宽算）。
+# 这条只盯一件不能丢的事：top:100% —— 面板紧贴按钮，不留 hover 死区。
+grep -Fq -- 'position:absolute;top:100%;left:0;transform:none;' "$WEB" \
+  && ok "缩略图面板紧贴按钮（top:100%，不留 hover 死区）" \
+  || bad "面板定位被改了：可能又留出 hover 死区"
 grep -Eq '^\s*\.wall-thumbs\{' "$WEB" && ok "缩略图面板样式规则存在" || bad "面板样式丢了"
 grep -Fq -- '.test(_t)' "$WEB" && ok "壁纸元信息按 8 位日期判断，不重复打印日期" || bad "日期会印两遍「20261117 · 2026-11-17」"
 
