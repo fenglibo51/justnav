@@ -131,6 +131,30 @@ grep -Fq -- 'customNameRe = regexp.MustCompile' internal/icons/custom.go && ok "
 grep -Fq -- 'svgscan.Unsafe(data)' internal/icons/custom.go && ok "上传的 SVG 也过 svgscan" || bad "上传 SVG 没过 svgscan（可执行脚本能落盘）"
 grep -Fq -- 'MaxCustomPixels' internal/icons/custom.go && ok "有像素上限（防解码炸弹）" || bad "缺像素上限"
 
+# ---------- 壁纸：自定义图 / 恢复每日轮换（2026-12-04） ----------
+need 'id="btnWallToday"' "有「回到今日」按钮（钉住某张后能恢复每日轮换）"
+need 'probe.indexOf("blob:") === 0' "img src 放行 blob:（favicon 预览不会变裂图）"
+grep -Fq -- 'if r.URL.Query().Get("custom") == "1" {' internal/api/api.go && ok "自定义壁纸有独立分支" || bad "自定义壁纸没独立分支"
+# 白名单路径必须尽力注入身份，否则 /api/wallpaper 的 custom 恒 false
+# ⚠️ 不能只数 VerifySession 出现次数：正常路径那处一直存在，数总数会假绿。
+#    只在「publicPaths 分支」这段代码里找注入。
+PUBBLOCK=$(awk '/if publicPaths\[r.URL.Path\] \|\|/{f=1} f{print} f&&/next.ServeHTTP\(w, r\)/{exit}' internal/api/api.go)
+if printf '%s\n' "$PUBBLOCK" | grep -q 'VerifySession'; then
+  ok "白名单路径也认身份（防自定义壁纸 404）"
+else
+  bad "authGate 白名单路径没注入身份：自定义壁纸会 404"
+fi
+# custom 分支必须在 Current() 之前，否则没 Bing 缓存时自定义图也打不开
+# 只在这个 handler 的函数体里比位置（同一文件里 handleWallpaperInfo 也有同名调用）
+WALLBODY=$(awk '/func \(s \*Server\) handleWallpaperImage\(/,/^}$/' internal/api/api.go)
+CUSTOM_LINE=$(printf '%s\n' "$WALLBODY" | grep -n 'Get("custom") == "1"' | head -1 | cut -d: -f1)
+CUR_LINE=$(printf '%s\n' "$WALLBODY" | grep -n 'cur, ok := s.Wall.Current()' | head -1 | cut -d: -f1)
+if [ -n "$CUSTOM_LINE" ] && [ -n "$CUR_LINE" ] && [ "$CUSTOM_LINE" -lt "$CUR_LINE" ]; then
+  ok "自定义壁纸先于 Bing 缓存检查"
+else
+  bad "handleWallpaperImage 又是先判 Current()：没 Bing 缓存时自定义图会 404"
+fi
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"

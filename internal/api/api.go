@@ -518,12 +518,9 @@ func (s *Server) handleWallpaperInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleWallpaperImage(w http.ResponseWriter, r *http.Request) {
-	cur, ok := s.Wall.Current()
-	if !ok {
-		http.Error(w, "还没有壁纸", http.StatusNotFound)
-		return
-	}
-
+	// ★ 自定义壁纸先处理：它是独立的另一条线，跟「Bing 缓存里有没有图」无关。
+	//   原来先判 s.Wall.Current()，没缓存就直接 404 —— 关掉每日壁纸、或者新装
+	//   还没下到第一张时，自己传的图也会跟着打不开（2026-12-04 修）。
 	if r.URL.Query().Get("custom") == "1" {
 		u, _ := userFrom(r)
 		// 自定义壁纸是私人的：没登录就看不到（登录页背景用每日壁纸即可）
@@ -534,6 +531,12 @@ func (s *Server) handleWallpaperImage(w http.ResponseWriter, r *http.Request) {
 		// 自定义图可能被重新上传覆盖，不能强缓存
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, s.Wall.CustomPath(u.ID))
+		return
+	}
+
+	cur, ok := s.Wall.Current()
+	if !ok {
+		http.Error(w, "还没有壁纸", http.StatusNotFound)
 		return
 	}
 
@@ -826,7 +829,21 @@ func (s *Server) authGate(next http.Handler) http.Handler {
 		// 的时候往往还没登录，甚至登录页本身就是未登录态。拦下来会导致
 		// 标签页图标 401、iOS 添加到主屏拿不到图标。
 		// 里面只有图标文件，没有任何业务数据。
+		//
+		// ★ 但「免登录」不等于「认不出人」：/api/wallpaper 要按账号回答
+		//   「这号有没有传过自定义壁纸」，/api/wallpaper/img?custom=1 要取
+		//   这个号自己的图。原来这里直接放行、不注入身份，handler 里
+		//   userFrom(r) 只能拿到空用户 → HasCustom("") 恒 false →
+		//   上传成功却 404、刷新回纯色（2026-12-04 实测复现并修）。
+		//   所以白名单路径也【尽力】认一次身份：认出来就带上，认不出照旧放行。
 		if publicPaths[r.URL.Path] || strings.HasPrefix(r.URL.Path, "/assets/") {
+			if c, err := r.Cookie(auth.CookieName); err == nil {
+				if uid, ok := s.Auth.VerifySession(c.Value); ok {
+					if u, exists := s.Auth.Get(uid); exists {
+						r = r.WithContext(context.WithValue(r.Context(), ctxUser, u))
+					}
+				}
+			}
 			next.ServeHTTP(w, r)
 			return
 		}

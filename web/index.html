@@ -2648,6 +2648,8 @@ html:not([data-wall="none"]) .dlg-in:focus{
       <div class="wall-meta" id="wallMeta"></div>
       <div class="wall-acts">
         <button class="wall-btn" id="btnWallNext">换一张</button>
+        <!-- 手动挑过某天的图之后才会出现：一键回到「今天的」，恢复每日轮换（2026-12-04） -->
+        <button class="wall-btn" id="btnWallToday" style="display:none" title="不再钉住某一张，跟着必应每天换">回到今日</button>
         <button class="wall-btn" id="btnWallUpload">上传</button>
         <input type="file" id="wallFile" accept="image/*" hidden>
       </div>
@@ -3189,6 +3191,9 @@ html:not([data-wall="none"]) .dlg-in:focus{
     });
     var next = document.getElementById("btnWallNext");
     if (next) next.disabled = state.wall !== "daily";
+    // 钉住了某一张（wpi 不是最新那张）才出现「回到今日」；回不去的按钮不该占地方
+    var today = document.getElementById("btnWallToday");
+    if (today) today.style.display = (state.wall === "daily" && WP.length > 1 && state.wpi !== 0) ? "" : "none";
 
     if (elWallMeta) {
       if (state.wall === "daily" && WP.length) {
@@ -3377,6 +3382,16 @@ html:not([data-wall="none"]) .dlg-in:focus{
       .then(function (r) { return r.json(); })
       .then(function (info) { paintWallpaper(info); applyWall(true); })
       .catch(function () { toast("刷新失败，稍后再试"); });
+  });
+
+  /* 「回到今日」：手动点过缩略图/换一张之后，wpi 就钉在那一张上了，刷新也还是它。
+     这个按钮把 wpi 归零 —— 后端按日期倒序返回，0 就是最新那张，等于恢复每日轮换。 */
+  document.getElementById("btnWallToday").addEventListener("click", function () {
+    if (!WP.length) { toast("缓存里还没有壁纸，先点「换一张」抓一张"); return; }
+    state.wpi = 0;
+    state.wall = "daily";
+    applyWall(true);
+    toast("已回到今日，之后跟着必应每天换");
   });
 
   document.getElementById("btnWallUpload").addEventListener("click", function () {
@@ -4088,6 +4103,10 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     var raw = String(u == null ? "" : u).trim();
     // probe 只用来判定，返回原串 —— data URI 的 base64 部分大小写敏感，不能小写化
     var probe = raw.replace(/[\u0000-\u0020\u007f]/g, "").toLowerCase();
+    // blob: 是本站自己用 URL.createObjectURL 造的对象 URL（favicon 预览、
+    // 壁纸缩略图都走它），CSP 的 img-src 里本来就放行了 blob:。
+    // 不放行的话这些图会被清成 src="" —— 表现就是编辑弹窗里一个裂图（2026-12-04 修）。
+    if (probe.indexOf("blob:") === 0) return raw;
     return DATA_IMG_RE.test(probe) ? raw : "";
   }
 
