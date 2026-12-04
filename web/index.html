@@ -906,8 +906,16 @@ body.drag-mode .drag-done{opacity:1;pointer-events:auto;transform:translateY(0)}
 .right-rail > *{pointer-events:auto}
 .right-rail .clockcard{
   position:static;top:auto;right:auto;
-  flex:0 0 auto;height:196px;
-  align-items:flex-end;justify-content:space-between;
+  flex:0 0 auto;
+  /* 2026-12-04：保持右对齐（不能整块左对齐 —— 那样时间是贴左的，跟右侧栏的气质不符）。
+     改的是两件事：
+       ① 左内边距收到 11px（跟工具卡 .wg 一致），给时间腾出宽度；
+       ② 时间字号由 alignClock() 按「内容可用宽度」算出来，正好撑到左内边距边界 ——
+          于是时间的左边缘和下面「日历 / 下载」标题的左边缘落在同一条竖线上，
+          右边缘继续贴着原来的 24px 右边距。
+     原来 64px 的时间只占 160px 宽，左边缘比工具卡内容左沿缩进 45px 以上。 */
+  height:auto;min-height:190px;
+  padding:18px 24px 18px 11px;
 }
 /* 2026-11-20 支持多张卡片：槽位变成纵向列表，卡片按内容高度排，
    放不下整体滚动（不压缩 —— 压扁日历表格会变形） */
@@ -1335,7 +1343,8 @@ html[data-wall="none"] .clockcard{
 }
 html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
 .ck-time{
-  font-size:64px;font-weight:600;letter-spacing:-2.4px;line-height:1;
+  /* 字号由 alignClock() 按右栏宽度等比写入（240 宽 ≈ 82px）；这里 64px 是兜底 */
+  font-size:64px;font-weight:600;letter-spacing:-.037em;line-height:1;
   font-variant-numeric:tabular-nums;
 }
 /* 三级：时间最大 → 日期 → 天气
@@ -4928,6 +4937,27 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     rail.style.right = Math.round(rightPad) + "px";
     rail.style.height = Math.round(Math.max(260, mr.bottom - sr.top - 8)) + "px";
     if (colW) rail.style.width = Math.round(colW) + "px";
+
+    // 时钟字号：等比例放大到「正好填满内容宽度」（2026-12-04）
+    // 右对齐不变，所以时间左边缘 = 右边缘 - 文字宽度；
+    // 让它正好等于左内边距边界，左边缘就和工具卡的标题对齐了。
+    // 用测量法而不是拍比例：字号改完量一次实际宽度再反推，换字体/换屏都准。
+    var ckEl = document.getElementById("ckTime");
+    var ckCard = document.getElementById("clockCard");
+    if (ckEl && ckCard) {
+      var cs2 = getComputedStyle(ckCard);
+      var avail = (ckCard.clientWidth || rail.offsetWidth || 240)
+                - parseFloat(cs2.paddingLeft || 0) - parseFloat(cs2.paddingRight || 0);
+      if (avail > 40) {
+        ckEl.style.fontSize = "100px";
+        var w100 = ckEl.getBoundingClientRect().width || 0;
+        if (w100 > 0) {
+          // 100px 量出来多宽 → 要正好 avail 宽该用多少号字
+          var fs = Math.floor(100 * avail / w100);
+          ckEl.style.fontSize = Math.max(48, Math.min(140, fs)) + "px";
+        }
+      }
+    }
 
     // 卡片网格给右侧栏让出一条：无论侧栏展开/收起、窗口多宽，右列卡片都不会钻进来
     var visible = getComputedStyle(rail).display !== "none" && rail.offsetWidth > 0;

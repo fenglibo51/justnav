@@ -181,6 +181,12 @@ grep -Fq -- 'func (m *Manager) migrateLegacyCustom' internal/wallpaper/custom_wa
 grep -Fq -- '"customWalls"' internal/api/api.go && ok "/api/wallpaper 返回多张列表" || bad "接口没返回 customWalls"
 grep -Fq -- 'customWallRe = regexp.MustCompile' internal/wallpaper/custom_walls.go && ok "壁纸文件名白名单" || bad "壁纸文件名没做白名单"
 
+# ---------- 时钟卡：时间等比放大 + 左边缘与工具卡齐平（2026-12-04） ----------
+need 'padding:18px 24px 18px 11px' "时钟卡左内边距 11px（跟工具卡一致）"
+need 'var ckEl = document.getElementById("ckTime")' "时间字号由 alignClock 算"
+need 'ckEl.style.fontSize = Math.max(48' "字号有上下限（窄屏不撑破）"
+grep -Fq -- 'align-items:flex-end' web/index.html && ok "时钟卡仍保持右对齐（没有改成左对齐）" || bad "时钟卡被改成左对齐了 —— 波哥要的是右对齐+左边缘齐平"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"
