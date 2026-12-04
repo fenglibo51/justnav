@@ -18,6 +18,7 @@ import (
 	"justnav/internal/auth"
 	"justnav/internal/config"
 	"justnav/internal/favicon"
+	"justnav/internal/fonts"
 	"justnav/internal/icons"
 	"justnav/internal/probe"
 	"justnav/internal/store"
@@ -102,6 +103,8 @@ func main() {
 		IconLib: icons.New(cfg.DataDir),
 		// 用户上传的图标落在 <data>/custom-icons，跟 nav.json 一起持久化
 		CustomIcons: icons.NewCustomStore(cfg.DataDir),
+		// 用户上传的字体落在 <data>/fonts
+		Fonts: fonts.NewStore(cfg.DataDir),
 	})
 	httpSrv := &http.Server{
 		Addr:              ":" + cfg.Port,

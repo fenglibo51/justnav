@@ -187,6 +187,17 @@ need 'var ckEl = document.getElementById("ckTime")' "时间字号由 alignClock 
 need 'ckEl.style.fontSize = Math.max(48' "字号有上下限（窄屏不撑破）"
 grep -Fq -- 'align-items:flex-end' web/index.html && ok "时钟卡仍保持右对齐（没有改成左对齐）" || bad "时钟卡被改成左对齐了 —— 波哥要的是右对齐+左边缘齐平"
 
+# ---------- 全局字体（2026-12-04） ----------
+need 'id="fontList"' "设置里有字体选择"
+need 'id="btnFontUpload"' "可以上传自己的字体"
+need 'var FONT_PRESETS' "预设字体栈"
+need 'function applyFont' "换字体只改一个 CSS 变量"
+need 'var(--font-ui' "body 字体走变量"
+need 'FONT_NAME_RE' "前端也挡一遍字体文件名"
+grep -Fq -- 'func (s *Store) Save' internal/fonts/fonts.go && ok "字体落盘在 <data>/fonts" || bad "缺字体存储"
+grep -Fq -- 'func sniffFont' internal/fonts/fonts.go && ok "字体按魔数判真伪（不看扩展名）" || bad "字体没做魔数校验"
+grep -Fq -- 'func sanitizeFontFamily' internal/store/store.go && ok "fontFamily 有白名单（会进 CSS，必须过滤）" || bad "fontFamily 没过滤 —— 等于把任意字符串注入样式"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"
