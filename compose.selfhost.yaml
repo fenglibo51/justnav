@@ -84,7 +84,13 @@ services:
   #    本方案缩小的是「被利用后能干什么」，不是「权限本身」。
   # ------------------------------------------------------------------
   justnav-discovery:
-    image: alpine:latest
+    # ★ 固定小版本，不用 :latest（2026-12-04）
+    #   这个容器只是给静态二进制提供一个文件系统底座，跑的是挂进去的
+    #   /app/justnav-discovery，跟 alpine 的版本几乎无关。
+    #   用 :latest 的话每次 docker pull 都可能拉到新底座，
+    #   群晖/Rancher 这类面板就会一直挂个「有更新」的提示，纯粹干扰。
+    #   3.25 是当前的稳定小版本；要升级时手动改这一行（README 里写了怎么看最新版）。
+    image: alpine:3.25
     container_name: justnav-discovery
     restart: unless-stopped
     network_mode: none
