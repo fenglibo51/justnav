@@ -1730,6 +1730,28 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
 .scroll.is-scrolling{scrollbar-color:var(--line-2) transparent}
 .scroll.is-scrolling::-webkit-scrollbar-thumb{background-color:var(--line-2)}
 
+/* 键盘选中环（2026-12-09）：没有可见的选中态，键盘操作就像失灵 */
+#sections .card.kb-focus{
+  outline:2px solid var(--accent-ink);outline-offset:2px;
+  background:var(--glass-2);
+}
+html:not([data-wall="none"]) #sections .card.kb-focus{
+  outline-color:#8fb4ff;background:rgba(20,26,40,.52);
+}
+/* 快捷键速查 */
+.kbd-box{max-width:420px}
+.kbd-list{display:flex;flex-direction:column;gap:2px;margin:4px 0 14px}
+.kbd-row{display:flex;align-items:center;gap:10px;padding:7px 4px;border-radius:8px}
+.kbd-row + .kbd-row{border-top:1px solid var(--line)}
+.kbd-keys{flex:0 0 132px;display:flex;gap:4px;flex-wrap:wrap}
+.kbd-keys kbd{
+  font-family:ui-monospace,Menlo,monospace;font-size:11px;line-height:1;
+  padding:4px 6px;border-radius:6px;
+  background:var(--glass-2);border:1px solid var(--line);color:var(--ink);
+  box-shadow:0 1px 0 var(--line);
+}
+.kbd-desc{font-size:12.5px;color:var(--muted);min-width:0}
+
 /* 常用入口（2026-12-09）：按点击频次自动排出来的一排小卡片，放在内容区最上面。
    只在「点过 ≥2 次」的条目里选，偶尔点一次的不进 —— 否则等于把历史记录摊在首页。 */
 .qa{display:flex;flex-wrap:wrap;gap:8px;margin:0 4px 18px;padding-right:calc(var(--clock-w, 0px))}
@@ -3125,6 +3147,17 @@ html:not([data-wall="none"]) .dlg-in:focus{
   </button>
 </div>
 
+
+<!-- 快捷键速查（2026-12-09）：按 ? 打开 -->
+<div class="dlg" id="kbDlg" role="dialog" aria-modal="true" aria-labelledby="kbTitle">
+  <div class="dlg-box kbd-box">
+    <div class="dlg-title" id="kbTitle">键盘快捷键</div>
+    <div class="kbd-list" id="kbdList"></div>
+    <div class="dlg-acts">
+      <button class="dlg-btn primary" id="kbClose" type="button">知道了</button>
+    </div>
+  </div>
+</div>
 
 <!-- 卡片长按弹窗（2026-11-19）：跟右键菜单完全独立的两套 UI，
      长按走这个居中对话框，内容一样但适合手指点。 -->
@@ -5834,18 +5867,107 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     });
   })();
 
-  // ⌘K / Ctrl+K / 「/」都能聚焦搜索框
+  /* ---------- 键盘快捷键（2026-12-09） ----------
+     ⌘K / Ctrl+K / 「/」  聚焦搜索
+     ?                     快捷键速查
+     1-9                   切分组（1 = 全部服务）
+     j/k 或 h/l            在卡片间移动（上/下、左/右）
+     Enter                 打开选中的卡片
+     Esc                   取消选中 / 关浮层
+     规矩：输入框里一个键都不拦；有弹窗开着时只认 Esc。 */
+  var KB_FOCUS = "";
+  function kbInField() { return /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || ""); }
+  function kbModalOpen() { return !!document.querySelector(".dlg.open, .cs.open, .themepop.open"); }
+  function kbCards() { return [].slice.call(document.querySelectorAll("#sections .card")); }
+  function kbClear() {
+    KB_FOCUS = "";
+    document.querySelectorAll("#sections .card.kb-focus").forEach(function (c) { c.classList.remove("kb-focus"); });
+  }
+  function kbMove(dir) {
+    var cards = kbCards();
+    if (!cards.length) return;
+    var cur = -1;
+    cards.forEach(function (c, i) { if (c.dataset.id === KB_FOCUS) cur = i; });
+    var next = cur < 0 ? (dir > 0 ? 0 : cards.length - 1) : cur + dir;
+    if (next < 0) next = 0;
+    if (next >= cards.length) next = cards.length - 1;
+    kbClear();
+    var el = cards[next];
+    KB_FOCUS = el.dataset.id || "";
+    el.classList.add("kb-focus");
+    if (el.scrollIntoView) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  function kbOpenFocus() {
+    if (!KB_FOCUS) return;
+    var el = kbCards().filter(function (c) { return c.dataset.id === KB_FOCUS; })[0];
+    if (el) el.click();
+  }
+  function kbSwitchGroup(idx) {
+    var items = [].slice.call(document.querySelectorAll("#navGroups .nav-i"));
+    if (idx < 0 || idx >= items.length) return;
+    var g = items[idx].dataset.g;
+    if (g === undefined) return;
+    kbClear();
+    select(g);
+  }
+  function kbHelpRows() {
+    var mod = IS_MAC ? "⌘" : "Ctrl";
+    return [
+      [[mod, "K"], "聚焦搜索框"],
+      [["/"], "聚焦搜索框"],
+      [["?"], "显示 / 关闭这个面板"],
+      [["1", "–", "9"], "切分组（1 = 全部服务）"],
+      [["j", "k"], "下一个 / 上一个卡片"],
+      [["h", "l"], "同上（左右方向）"],
+      [["Enter"], "打开选中的卡片"],
+      [["Esc"], "取消选中 / 关掉浮层"]
+    ];
+  }
+  function paintKbHelp() {
+    var box = document.getElementById("kbdList");
+    if (!box) return;
+    box.innerHTML = kbHelpRows().map(function (r) {
+      var keys = r[0].map(function (k) { return "<kbd>" + esc(k) + "</kbd>"; }).join("");
+      return '<div class="kbd-row"><span class="kbd-keys">' + keys + '</span><span class="kbd-desc">' +
+        esc(r[1]) + '</span></div>';
+    }).join("");
+  }
+  function kbToggleHelp(force) {
+    var d = document.getElementById("kbDlg");
+    if (!d) return;
+    var open = typeof force === "boolean" ? force : !d.classList.contains("open");
+    if (open) paintKbHelp();
+    d.classList.toggle("open", open);
+  }
+
   document.addEventListener("keydown", function (e) {
-    var inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    var inField = kbInField();
+    // ⌘K / Ctrl+K：输入框里也要能聚焦（但别拦 Ctrl+C 这类）
     if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) {
       e.preventDefault(); qEl.focus(); qEl.select(); return;
     }
-    if (!inField && e.key === "/") { e.preventDefault(); qEl.focus(); return; }
     if (e.key === "Escape") {
+      kbToggleHelp(false);
+      kbClear();
       engMenuEl.classList.remove("open");
       engEl.classList.remove("open");
       themepop.classList.remove("open");
+      return;
     }
+    if (inField) return;              // 输入框里不拦任何键
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+    if (e.key === "?") { e.preventDefault(); kbToggleHelp(); return; }
+    if (kbModalOpen()) return;        // 有弹窗时只认 Esc
+
+    if (/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+      kbSwitchGroup(e.key === "0" ? 0 : parseInt(e.key, 10) - 1);
+      return;
+    }
+    if (e.key === "j" || e.key === "l") { e.preventDefault(); kbMove(1); return; }
+    if (e.key === "k" || e.key === "h") { e.preventDefault(); kbMove(-1); return; }
+    if (e.key === "Enter" && KB_FOCUS) { e.preventDefault(); kbOpenFocus(); return; }
   });
 
 
@@ -8303,13 +8425,29 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
   }
 
   /* ---------- 启动 ---------- */
-  // 非 Mac 环境不该显示 ⌘
+  /* 判断是不是 Mac 系（决定提示里写 ⌘ 还是 Ctrl）。
+     navigator.platform 已被标记废弃、Safari 开始返回固定值，
+     所以优先用 userAgentData.platform，再退回 platform / userAgent（2026-12-09） */
+  function detectMac() {
+    var ua = navigator.userAgentData;
+    if (ua && ua.platform) return /mac/i.test(ua.platform);
+    var p = navigator.platform || "";
+    if (p) return /Mac|iPhone|iPad|iPod/i.test(p);
+    return /Mac OS X|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+  }
+  var IS_MAC = detectMac();
   (function () {
-    var isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
-    if (!isMac) {
+    if (!IS_MAC) {
       var kb = document.querySelector(".searchbtn .kbd kbd");
       if (kb) kb.textContent = "Ctrl";
     }
+  })();
+
+  (function bindKbHelp() {
+    var btn = document.getElementById("kbClose");
+    if (btn) btn.addEventListener("click", function () { kbToggleHelp(false); });
+    var d = document.getElementById("kbDlg");
+    if (d) d.addEventListener("click", function (e) { if (e.target === d) kbToggleHelp(false); });
   })();
 
   applyTheme("glass", false);

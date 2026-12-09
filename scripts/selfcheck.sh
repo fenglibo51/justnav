@@ -344,6 +344,17 @@ need 'document.querySelectorAll(".card, .qa-item")' "hydrateFavicons 同时处�
 need 'data-custom-icon="' "chip 带上自定义图标信息"
 need 'hydrateFavicons();   // 补自定义图标' "画完 chip 立刻补图标"
 
+# ---------- 键盘快捷键（2026-12-09） ----------
+need 'function detectMac' "平台判断（⌘ 还是 Ctrl）"
+need 'navigator.userAgentData' "优先用 userAgentData（navigator.platform 已废弃）"
+need 'id="kbDlg"' "? 打开快捷键速查面板"
+need 'function kbMove' "j/k 选卡"
+need 'function kbSwitchGroup' "数字键切分组"
+need 'kbModalOpen()' "有弹窗时不抢按键"
+grep -Fq -- 'if (inField) return;              // 输入框里不拦任何键' web/index.html \
+  && ok "输入框里不拦键" || bad "输入框里的按键被拦截了"
+grep -Fq -- '#sections .card.kb-focus' web/index.html && ok "键盘选中环有样式" || bad "键盘选中没有可见反馈"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"
