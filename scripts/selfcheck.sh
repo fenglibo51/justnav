@@ -276,6 +276,15 @@ grep -Fq -- 'text-shadow:0 1px 3px rgba(255,255,255,.85)' web/index.html \
   && bad "顶栏标题又加了白色光晕（那串 0 1px 3px 白 + 大半径白影）" || ok "顶栏标题没有发光效果"
 grep -Fq -- 'text-shadow:none;' web/index.html && ok "顶栏标题显式关掉阴影" || bad "顶栏标题没关阴影"
 
+# ---------- 主页分组标题开关（2026-12-04） ----------
+need 'id="btnHideGrpTitle"' "设置里有「显示分组标题」开关"
+need 'html.hide-grp-title .sect-h > *{visibility:hidden}' "关掉时只藏文字（visibility 保留占位，卡片不会往上窜）"
+need 'function applyGrpTitleVis' "开关会立刻生效"
+grep -Eq 'HideGroupTitles[[:space:]]+\*bool' internal/store/store.go && ok "开关状态落盘（指针类型，false 也能存）" || bad "缺 HideGroupTitles 字段"
+grep -Fq -- 'html.hide-grp-title .sect-h{display:none}' web/index.html \
+  && bad "用了 display:none —— 会把标题行高度也删掉，卡片上窜、组间间隔消失" \
+  || ok "没有用 display:none（间距得以保留）"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"

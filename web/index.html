@@ -1724,6 +1724,9 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
 .scroll.is-scrolling{scrollbar-color:var(--line-2) transparent}
 .scroll.is-scrolling::-webkit-scrollbar-thumb{background-color:var(--line-2)}
 
+/* 主页隐藏分组标题（设置里的开关）：只让文字不可见，元素仍然占位 ——
+   这样卡片位置和组间间隔一点不动，不会「卡片往上窜」（2026-12-04） */
+html.hide-grp-title .sect-h > *{visibility:hidden}
 .sect{margin-bottom:22px}
 .sect-h{display:flex;align-items:center;gap:8px;padding:0 4px 10px;min-height:26px}
 .sect-h h2{
@@ -2743,6 +2746,16 @@ html:not([data-wall="none"]) .dlg-in:focus{
       <div class="tp-h">下方卡片</div>
       <!-- 勾选控制显示，↑↓ 调上下顺序（顺序 = 右侧栏从上往下的排布） -->
       <div class="wg-list" id="wgList"></div>
+      <div class="tp-h">主页</div>
+      <div class="wg-list">
+        <div class="wg-li">
+          <button type="button" class="wg-li-t" id="btnHideGrpTitle" aria-pressed="false">
+            <span class="wg-li-chk"><span>✓</span></span>
+            <span class="wg-li-nm">显示分组标题</span>
+          </button>
+        </div>
+      </div>
+      <div class="wall-meta" id="grpTitleMeta"></div>
       <div class="tp-h">维护</div>
       <div class="wall-acts">
         <button class="wall-btn" id="btnCleanIcons" title="删掉没有任何卡片引用的自己上传的图标">清理无用图标</button>
@@ -3171,6 +3184,17 @@ html:not([data-wall="none"]) .dlg-in:focus{
       .catch(function (e) { console.error("[settings]", e); });
   }
 
+  // 主页分组标题显隐（2026-12-04）：关掉只藏文字，间距不变
+  function applyGrpTitleVis() {
+    var hide = !!(SET && SET.hideGroupTitles);
+    document.documentElement.classList.toggle("hide-grp-title", hide);
+    var btn = document.getElementById("btnHideGrpTitle");
+    if (btn) btn.setAttribute("aria-pressed", hide ? "false" : "true");
+    var meta = document.getElementById("grpTitleMeta");
+    if (meta) meta.textContent = hide
+      ? "已隐藏分组标题 · 组与组之间只靠间距分隔"
+      : "显示分组标题（关掉后卡片位置和间距都不变）";
+  }
   function applySettings(st) {
     if (!st) return;
     if (st.engines && st.engines.length) SET.engines = st.engines;
@@ -3179,6 +3203,9 @@ html:not([data-wall="none"]) .dlg-in:focus{
     if (st.wall) state.wall = st.wall;
     // 哪些分组不显示通断状态（胶囊开关，跨设备跟着账号走）
     SET.statusOff = Array.isArray(st.statusOffGroups) ? st.statusOffGroups.slice() : [];
+    // 主页分组标题显隐：跨设备跟账号走（2026-12-04）
+    SET.hideGroupTitles = !!st.hideGroupTitles;
+    applyGrpTitleVis();
     if (st.weather && st.weather.city) {
       SET.weather = st.weather;
       var ci = document.getElementById("cityInput");
@@ -6916,6 +6943,17 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
      前两版是「长按后按住拖动」，真实鼠标下会被文本选择 / 指针划出侧栏吞掉事件，
      波哥要求改成：进模式后每个分组后面出 ↑↓，点着调顺序。
      所以这里只负责「长按进模式」，拖动那套逻辑整块删掉了。 */
+  (function bindGrpTitleToggle() {
+    var btn = document.getElementById("btnHideGrpTitle");
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      SET.hideGroupTitles = !SET.hideGroupTitles;
+      saveSettings({ hideGroupTitles: !!SET.hideGroupTitles });
+      applyGrpTitleVis();
+      toast(SET.hideGroupTitles ? "已隐藏分组标题（间距不变）" : "已显示分组标题");
+    });
+  })();
+
   (function bindGroupLongPress() {
     var box = document.getElementById("navGroups");
     if (!box) return;

@@ -84,6 +84,9 @@ type Settings struct {
 	// 「连接状态」弹窗。空 = 全部显示（默认）。
 	// 用组名当 key：分组本身就是按名字标识的（改名就是新组），跟 GroupIcons 一致。
 	StatusOffGroups []string `json:"statusOffGroups,omitempty"`
+	// HideGroupTitles 主页是否隐藏分组标题（只藏文字、保留间距，卡片位置不动）。
+	// nil = 老数据没这字段，按「显示」处理；true 才是用户主动关掉。
+	HideGroupTitles *bool `json:"hideGroupTitles,omitempty"`
 }
 
 // Downloader 一台下载器的连接配置。
@@ -507,6 +510,10 @@ func (s *Store) SetSettings(patch Settings) error {
 	// 状态呈现开关（按分组）：整体替换。传 []（非 nil 空数组）= 全部打开。
 	if patch.StatusOffGroups != nil {
 		s.data.Settings.StatusOffGroups = sanitizeGroupList(patch.StatusOffGroups)
+	}
+	// 主页分组标题开关：指针类型 —— 传 false 也能落盘（bool 零值会被「空字段不改」吞掉）
+	if patch.HideGroupTitles != nil {
+		s.data.Settings.HideGroupTitles = patch.HideGroupTitles
 	}
 	s.mu.Unlock()
 	return s.Save()
