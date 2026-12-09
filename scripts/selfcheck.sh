@@ -285,6 +285,15 @@ grep -Fq -- 'html.hide-grp-title .sect-h{display:none}' web/index.html \
   && bad "用了 display:none —— 会把标题行高度也删掉，卡片上窜、组间间隔消失" \
   || ok "没有用 display:none（间距得以保留）"
 
+# ---------- 拼音首字母搜索（2026-12-09） ----------
+need 'var PY_GROUPS' "内嵌了汉字→拼音首字母映射表"
+need 'function pyInitials' "有转换函数"
+need 'it.py && it.py.indexOf(q) >= 0' "内容区过滤支持拼音"
+need 'pyHit' "搜索建议支持拼音"
+need 'pyInitials((x.it.name' "隐藏区搜索也支持拼音"
+# 映射表必须内嵌（不能运行时去拉接口/依赖 CDN，离线也得能用）
+grep -Fq -- 'PY_GROUPS = {' web/index.html && ok "映射表是内嵌的（离线可用）" || bad "拼音表不是内嵌的"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"
