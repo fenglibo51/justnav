@@ -1737,19 +1737,48 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
 .qa-hd{display:flex;align-items:center;gap:6px;width:100%;margin:0 0 2px;
   font-size:10.5px;letter-spacing:.12em;color:var(--faint);font-weight:600}
 .qa-item{
+  /* 材质必须跟 .card 一致（2026-12-09 修）：
+     第一版直接用了 var(--glass-2) 且没有 backdrop-filter，
+     壁纸模式下看着就是一块纯色白块，跟卡片完全不是一个体系。
+     这里照抄卡片的底色/模糊/内描边，下面的 crisp、壁纸模式覆盖也一并加上。 */
   display:flex;align-items:center;gap:7px;max-width:190px;
   padding:7px 11px 7px 8px;border-radius:10px;cursor:pointer;
-  background:var(--glass-2);border:1px solid var(--line);color:var(--ink);
+  background:var(--glass);border:1px solid var(--line);color:inherit;
+  backdrop-filter:blur(calc(var(--blur) * .72)) saturate(var(--sat));
+  -webkit-backdrop-filter:blur(calc(var(--blur) * .72)) saturate(var(--sat));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,var(--edge)),var(--card-shadow);
   font-family:inherit;font-size:12.5px;font-weight:500;
-  transition:background .15s,border-color .15s,transform .1s;
+  transition:background .15s,border-color .15s,transform .1s,box-shadow .15s;
 }
-.qa-item:hover{background:var(--glass-3);border-color:var(--line-2)}
+.qa-item:hover{background:var(--glass-2);border-color:var(--hover-bd)}
 .qa-item:active{transform:scale(.98)}
 .qa-item .ico{width:22px;height:22px;flex:0 0 22px;border-radius:6px;display:grid;place-items:center;overflow:hidden}
 .qa-item .ico svg{width:14px;height:14px}
 .qa-item .ico img{width:100%;height:100%;object-fit:contain;display:block}
 .qa-item .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-html[data-wall="none"] .qa-item{background:var(--glass-2);color:var(--ink)}
+/* ★ 材质必须跟 #sections .card 完全一致（2026-12-09 第二次修）
+   壁纸模式下卡片用的是「暗玻璃 + 白字 + 不模糊」（rgba(20,26,40,.26)），
+   不是白色半透明 —— 我第一版按纯色模式那套白玻璃写，在壁纸上就是一块突兀的白。
+   这里照抄卡片的两套规则，只换选择器。 */
+html:not([data-wall="none"]) .qa-item{
+  color:rgba(255,255,255,.96);
+  background:rgba(20,26,40,.26);
+  border-color:rgba(255,255,255,.16);
+  box-shadow:0 1px 3px rgba(10,16,30,.10);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+html:not([data-wall="none"]) .qa-item:hover{
+  background:rgba(20,26,40,.52);
+  border-color:rgba(255,255,255,.24);
+  box-shadow:0 8px 22px rgba(6,10,22,.28),0 1px 2px rgba(6,10,22,.16);
+  -webkit-backdrop-filter:blur(14px) saturate(135%);
+  backdrop-filter:blur(14px) saturate(135%);
+}
+html[data-wall="none"] .qa-item{
+  background:var(--glass);border-color:var(--line);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,var(--edge)),var(--card-shadow);
+}
+html[data-wall="none"] .qa-item:hover{background:var(--glass-2);border-color:var(--hover-bd)}
 
 /* 主页隐藏分组标题（设置里的开关）：只让文字不可见，元素仍然占位 ——
    这样卡片位置和组间间隔一点不动，不会「卡片往上窜」（2026-12-04） */
@@ -5490,7 +5519,7 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
         : '<span class="ico">' + svg(x.it.ic) + '</span>';
       html += '<button type="button" class="qa-item" data-qa="' + esc(x.it.id) + '"' +
         (x.pinned ? ' data-pinned="1"' : '') + ' title="' +
-        esc(x.it.n + " · " + x.g + (x.pinned ? " · 已置顶（右键取消）" : " · 右键置顶")) + '">' + ico +
+        esc(x.it.n + " · " + x.g + (x.pinned ? " · 已置顶" : "")) + '">' + ico +
         '<span class="nm">' + esc(x.it.n) + '</span></button>';
     });
     box.innerHTML = html;
@@ -5499,12 +5528,8 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
   (function bindQuickAccess() {
     var box = document.getElementById("qaRow");
     if (!box) return;
-    box.addEventListener("contextmenu", function (e) {
-      var b = e.target.closest("[data-qa]");
-      if (!b) return;
-      e.preventDefault();
-      togglePin(b.dataset.qa);
-    });
+    // 右键 chip 不做事（2026-12-09 修）：之前右键直接取消置顶，误触代价太大。
+    // 取消置顶请走「右键卡片 → 取消置顶」，那里有明确文案。
     box.addEventListener("click", function (e) {
       var b = e.target.closest("[data-qa]");
       if (!b) return;

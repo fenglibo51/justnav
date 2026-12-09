@@ -329,6 +329,14 @@ grep -Fq -- 'sanitizeIDList(patch.QuickPins, 12)' internal/store/store.go \
 # 次数不该显示在 chip 上（波哥要求）
 grep -Fq -- 'class="ct"' web/index.html && bad "常用 chip 又在显示点击次数" || ok "常用 chip 不显示次数"
 
+# ---------- 常用 chip 材质 + 右键行为（2026-12-09） ----------
+# 材质必须跟 #sections .card 一致：壁纸模式下是「暗玻璃 rgba(20,26,40,.26) + 白字 + 不模糊」
+need 'html:not([data-wall="none"]) .qa-item' "chip 有壁纸模式的暗玻璃规则"
+grep -Fq -- 'background:rgba(20,26,40,.26)' web/index.html && ok "chip 用暗玻璃（跟卡片同一套）" || bad "chip 还是白色半透明"
+grep -Fq -- 'html[data-wall="none"] .qa-item{' web/index.html && ok "纯色模式下 chip 用浅玻璃" || bad "纯色模式 chip 没处理"
+# 右键 chip 不能直接取消置顶（误触代价太大）
+grep -Fq -- 'togglePin(b.dataset.qa)' web/index.html && bad "右键 chip 又会直接取消置顶" || ok "右键 chip 不取消置顶"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"
