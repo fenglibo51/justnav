@@ -1477,6 +1477,12 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
 /* ---------- 主区 ---------- */
 .main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .top{
+  /* ★ 必须有 position + z-index（2026-12-09）
+     backdrop-filter 会让 .top 自己变成一个 stacking context —— 里面的搜索建议
+     （z-index:120）和引擎菜单（130）就只在这个容器内部比较层级，
+     而 .top 本身是 z-index:auto，跟卡片同层且 DOM 在前 → 卡片直接盖在弹层上面。
+     给它一个明确的层级，弹层才能压住下面的卡片。 */
+  position:relative;z-index:60;
   display:flex;align-items:center;gap:12px;padding:12px 18px;
   border-radius:var(--radius-lg);background:var(--glass);border:1px solid var(--line);
   backdrop-filter:blur(calc(var(--blur) * .86)) saturate(var(--sat));
@@ -5365,16 +5371,8 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
       rows.push({ type: "url", url: /^https?:/i.test(q.trim()) ? q.trim() : "http://" + q.trim() });
     }
 
-    // 本地条目
-    (DATA || []).forEach(function (sec) {
-      sec.items.forEach(function (it) {
-        var hay = (it.n + " " + sec.g + " " + it.ii + " " + (it.oe || "")).toLowerCase();
-        var pyHit = (it.py && it.py.indexOf(ql) >= 0) || (sec.py && sec.py.indexOf(ql) >= 0);
-        if (hay.indexOf(ql) >= 0 || pyHit) rows.push({ type: "item", it: it, g: sec.g });
-      });
-    });
-
-    // 各搜索引擎（当前引擎排第一）
+    // ★ 搜索引擎在前（当前引擎第一）—— 顶栏这个框的本职是「搜索」，不是找卡片
+    //   以前是卡片建议排最上面，按回车会打开卡片，跟用户的预期相反（2026-12-09）
     var list = enginesList().slice();
     list.sort(function (a, b) {
       if (a.id === SET.engineId) return -1;
@@ -5382,6 +5380,15 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
       return 0;
     });
     list.forEach(function (e) { rows.push({ type: "eng", e: e, q: q.trim() }); });
+
+    // 卡片建议放最后：搜到了就有个捷径，但回车永远先走搜索引擎
+    (DATA || []).forEach(function (sec) {
+      sec.items.forEach(function (it) {
+        var hay = (it.n + " " + sec.g + " " + it.ii + " " + (it.oe || "")).toLowerCase();
+        var pyHit = (it.py && it.py.indexOf(ql) >= 0) || (sec.py && sec.py.indexOf(ql) >= 0);
+        if (hay.indexOf(ql) >= 0 || pyHit) rows.push({ type: "item", it: it, g: sec.g });
+      });
+    });
 
     return rows.slice(0, 12);
   }

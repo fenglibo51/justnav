@@ -294,6 +294,18 @@ need 'pyInitials((x.it.name' "隐藏区搜索也支持拼音"
 # 映射表必须内嵌（不能运行时去拉接口/依赖 CDN，离线也得能用）
 grep -Fq -- 'PY_GROUPS = {' web/index.html && ok "映射表是内嵌的（离线可用）" || bad "拼音表不是内嵌的"
 
+# ---------- 顶栏搜索：引擎优先 + 弹层不被卡片盖（2026-12-09） ----------
+# 顶栏这个框的本职是搜索：引擎建议排最前，卡片建议放最后，回车走搜索引擎
+E=$(grep -n '搜索引擎在前' web/index.html | head -1 | cut -d: -f1)
+C=$(grep -n '卡片建议放最后' web/index.html | head -1 | cut -d: -f1)
+if [ -n "$E" ] && [ -n "$C" ] && [ "$E" -lt "$C" ]; then
+  ok "引擎建议排在卡片建议之前（回车走搜索引擎）"
+else
+  bad "顺序反了：回车会先打开卡片"
+fi
+# backdrop-filter 让 .top 成为 stacking context，必须给它明确层级，否则弹层被卡片盖住
+need 'position:relative;z-index:60' "顶栏有独立层级（否则搜索建议/引擎菜单被卡片压住）"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"
