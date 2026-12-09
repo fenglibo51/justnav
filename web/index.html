@@ -846,10 +846,12 @@ html[data-wall="custom"][data-tone="crisp"] .stat{color:rgba(16,20,32,.80)}
 html[data-wall="daily"][data-tone="crisp"] .ov span,
 html[data-wall="custom"][data-tone="crisp"] .ov span{color:rgba(16,20,32,.72)}
 
-/* 顶栏标题在浅底毛玻璃上保留一点白衬光；分组标题已改为亮白字+暗色投影，不再混用白影 */
+/* 顶栏标题：原来这里给浅底毛玻璃加了一层「白衬光」（大半径白色 text-shadow），
+   实际效果是文字周围糊一圈光晕，像发光字，跟整套界面的克制风格不搭
+   —— 波哥要求改成正常文字（2026-12-04）。顶栏本身是毛玻璃底，不需要投影。 */
 html[data-wall="daily"][data-tone="crisp"] .crumb h1,
 html[data-wall="custom"][data-tone="crisp"] .crumb h1{
-  text-shadow:0 1px 3px rgba(255,255,255,.85),0 0 12px rgba(255,255,255,.55);
+  text-shadow:none;
 }
 
 /* ---------- 拖拽模式的退出按钮 ---------- */

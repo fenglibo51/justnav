@@ -270,6 +270,12 @@ need 'var FAV_MISS = {};' "失败站点有冷却表"
 need 'Date.now() - FAV_MISS[u] < FAV_MISS_TTL' "冷却期内不重试"
 need 'delete FAV_MISS[siteUrl];' "「重新抓取」会清掉冷却（否则手动重试无效）"
 
+# ---------- 顶栏标题不要发光（2026-12-04） ----------
+# 原来壁纸模式下给 .crumb h1 加了 0 0 12px 白色衬光，实际是一圈光晕，像发光字。
+grep -Fq -- 'text-shadow:0 1px 3px rgba(255,255,255,.85)' web/index.html \
+  && bad "顶栏标题又加了白色光晕（那串 0 1px 3px 白 + 大半径白影）" || ok "顶栏标题没有发光效果"
+grep -Fq -- 'text-shadow:none;' web/index.html && ok "顶栏标题显式关掉阴影" || bad "顶栏标题没关阴影"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"
