@@ -1730,6 +1730,28 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
 .scroll.is-scrolling{scrollbar-color:var(--line-2) transparent}
 .scroll.is-scrolling::-webkit-scrollbar-thumb{background-color:var(--line-2)}
 
+/* 常用入口（2026-12-09）：按点击频次自动排出来的一排小卡片，放在内容区最上面。
+   只在「点过 ≥2 次」的条目里选，偶尔点一次的不进 —— 否则等于把历史记录摊在首页。 */
+.qa{display:flex;flex-wrap:wrap;gap:8px;margin:0 4px 18px;padding-right:calc(var(--clock-w, 0px))}
+.qa[hidden]{display:none}
+.qa-hd{display:flex;align-items:center;gap:6px;width:100%;margin:0 0 2px;
+  font-size:10.5px;letter-spacing:.12em;color:var(--faint);font-weight:600}
+.qa-item{
+  display:flex;align-items:center;gap:7px;max-width:190px;
+  padding:7px 11px 7px 8px;border-radius:10px;cursor:pointer;
+  background:var(--glass-2);border:1px solid var(--line);color:var(--ink);
+  font-family:inherit;font-size:12.5px;font-weight:500;
+  transition:background .15s,border-color .15s,transform .1s;
+}
+.qa-item:hover{background:var(--glass-3);border-color:var(--line-2)}
+.qa-item:active{transform:scale(.98)}
+.qa-item .ico{width:22px;height:22px;flex:0 0 22px;border-radius:6px;display:grid;place-items:center;overflow:hidden}
+.qa-item .ico svg{width:14px;height:14px}
+.qa-item .ico img{width:100%;height:100%;object-fit:contain;display:block}
+.qa-item .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qa-item .ct{flex:0 0 auto;font-size:10.5px;color:var(--faint);font-variant-numeric:tabular-nums}
+html[data-wall="none"] .qa-item{background:var(--glass-2);color:var(--ink)}
+
 /* 主页隐藏分组标题（设置里的开关）：只让文字不可见，元素仍然占位 ——
    这样卡片位置和组间间隔一点不动，不会「卡片往上窜」（2026-12-04） */
 html.hide-grp-title .sect-h > *{visibility:hidden}
@@ -2760,6 +2782,12 @@ html:not([data-wall="none"]) .dlg-in:focus{
             <span class="wg-li-nm">显示分组标题</span>
           </button>
         </div>
+        <div class="wg-li">
+          <button type="button" class="wg-li-t" id="btnQuickAccess" aria-pressed="true">
+            <span class="wg-li-chk"><span>✓</span></span>
+            <span class="wg-li-nm">显示常用入口</span>
+          </button>
+        </div>
       </div>
       <div class="wall-meta" id="grpTitleMeta"></div>
       <div class="tp-h">维护</div>
@@ -2789,6 +2817,8 @@ html:not([data-wall="none"]) .dlg-in:focus{
     </div>
 
     <div class="scroll" id="scroll">
+      <!-- 常用入口：按点击频次自动排（设置里可关） -->
+      <div class="qa" id="qaRow" hidden></div>
       <div id="sections"></div>
       <div class="empty" id="empty">
         <svg id="emptyIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -3212,6 +3242,10 @@ html:not([data-wall="none"]) .dlg-in:focus{
     // 主页分组标题显隐：跨设备跟账号走（2026-12-04）
     SET.hideGroupTitles = !!st.hideGroupTitles;
     applyGrpTitleVis();
+    // 常用入口开关（2026-12-09）：默认开
+    SET.quickAccess = st.quickAccess !== false;
+    paintQuickAccessBtn();
+    paintQuickAccess();
     if (st.weather && st.weather.city) {
       SET.weather = st.weather;
       var ci = document.getElementById("cityInput");
@@ -4173,6 +4207,7 @@ html:not([data-wall="none"]) .dlg-in:focus{
         if (document.body.classList.contains("drag-mode")) { e.preventDefault(); return; }
         // 点卡片 = 打开服务（新标签），这是导航页的本职
         if (!c.dataset.href) { toast("这个条目还没配地址"); return; }
+        recordVisit(c.dataset.id);   // 常用入口按点击频次排，这里记一次
         window.open(c.dataset.href, "_blank", "noopener");
       });
       c.addEventListener("keydown", function (e) {
@@ -5362,6 +5397,102 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     return out;
   }
 
+  /* ---------- 常用入口（2026-12-09） ----------
+     按【点击频次】排，不是「最近访问」流水账：
+       · 只有点过 ≥2 次的条目才进来（偶尔点一次的不上首页）
+       · 同频次按最近一次点击时间排
+       · 最多 6 个；设置里可以整体关掉
+     数据存 localStorage：纯展示偏好，不占服务端，换设备各自一份。 */
+  var QA_KEY = "justnav:visits";
+  var QA_MIN = 2;
+  var QA_MAX = 6;
+  var QA_KEEP = 200;
+  var VISITS = (function () {
+    try { return JSON.parse(localStorage.getItem(QA_KEY) || "{}") || {}; } catch (e) { return {}; }
+  })();
+  function saveVisits() {
+    try {
+      var ids = Object.keys(VISITS);
+      if (ids.length > QA_KEEP) {
+        ids.sort(function (a, b) { return (VISITS[b].c || 0) - (VISITS[a].c || 0); });
+        var t = {};
+        ids.slice(0, QA_KEEP).forEach(function (k) { t[k] = VISITS[k]; });
+        VISITS = t;
+      }
+      localStorage.setItem(QA_KEY, JSON.stringify(VISITS));
+    } catch (e) {}
+  }
+  function recordVisit(id) {
+    if (!id) return;
+    var v = VISITS[id] || { c: 0, t: 0 };
+    v.c = (v.c || 0) + 1;
+    v.t = Date.now();
+    VISITS[id] = v;
+    saveVisits();
+    paintQuickAccess();
+  }
+  function quickAccessOn() { return !(SET && SET.quickAccess === false); }
+  function paintQuickAccessBtn() {
+    var b = document.getElementById("btnQuickAccess");
+    if (b) b.setAttribute("aria-pressed", quickAccessOn() ? "true" : "false");
+  }
+  function paintQuickAccess() {
+    var box = document.getElementById("qaRow");
+    if (!box) return;
+    if (!quickAccessOn()) { box.hidden = true; box.innerHTML = ""; return; }
+    var cands = [];
+    (DATA || []).forEach(function (sec) {
+      sec.items.forEach(function (it) {
+        var v = it.id ? VISITS[it.id] : null;
+        if (!v || (v.c || 0) < QA_MIN) return;
+        cands.push({ it: it, g: sec.g, c: v.c || 0, t: v.t || 0 });
+      });
+    });
+    if (!cands.length) { box.hidden = true; box.innerHTML = ""; return; }
+    cands.sort(function (a, b) { return (b.c - a.c) || (b.t - a.t); });
+    cands = cands.slice(0, QA_MAX);
+    var html = '<div class="qa-hd">常用</div>';
+    cands.forEach(function (x) {
+      var cu = resolveCustomIconUrl(x.it.customIcon || "");
+      var ico = cu
+        ? '<span class="ico"><img src="' + esc(safeImgUrl(cu)) + '" alt=""></span>'
+        : '<span class="ico">' + svg(x.it.ic) + '</span>';
+      html += '<button type="button" class="qa-item" data-qa="' + esc(x.it.id) + '" title="' +
+        esc(x.it.n + " · " + x.g + " · 点过 " + x.c + " 次") + '">' + ico +
+        '<span class="nm">' + esc(x.it.n) + '</span><span class="ct">' + x.c + '</span></button>';
+    });
+    box.innerHTML = html;
+    box.hidden = false;
+  }
+  (function bindQuickAccess() {
+    var box = document.getElementById("qaRow");
+    if (!box) return;
+    box.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-qa]");
+      if (!b) return;
+      var id = b.dataset.qa, hit = null;
+      (DATA || []).forEach(function (sec) {
+        sec.items.forEach(function (it) { if (it.id === id) hit = it; });
+      });
+      if (!hit) return;
+      var href = rawUrl(hit);
+      if (!href) { toast("这个条目还没配地址"); return; }
+      recordVisit(id);
+      window.open(href, "_blank", "noopener");
+    });
+  })();
+  (function bindQuickAccessToggle() {
+    var btn = document.getElementById("btnQuickAccess");
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      SET.quickAccess = !quickAccessOn();
+      saveSettings({ quickAccess: !!SET.quickAccess });
+      paintQuickAccess();
+      paintQuickAccessBtn();
+      toast(SET.quickAccess ? "已显示常用入口" : "已关闭常用入口");
+    });
+  })();
+
   function buildRows(q) {
     var rows = [];
     var ql = q.trim().toLowerCase();
@@ -6112,6 +6243,7 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     });
     DATA = groups.map(function (g) { return { g: g, items: byGroup[g] || [] }; });
     TOTAL = DATA.reduce(function (a, x) { return a + x.items.length; }, 0);
+    paintQuickAccess();
     // 拼音首字母预算一次（搜索用），避免每次输入都重算
     DATA.forEach(function (sec) {
       sec.py = pyInitials(sec.g);

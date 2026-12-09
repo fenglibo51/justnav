@@ -87,6 +87,9 @@ type Settings struct {
 	// HideGroupTitles 主页是否隐藏分组标题（只藏文字、保留间距，卡片位置不动）。
 	// nil = 老数据没这字段，按「显示」处理；true 才是用户主动关掉。
 	HideGroupTitles *bool `json:"hideGroupTitles,omitempty"`
+	// QuickAccess 主页是否显示「常用」入口（按点击频次自动排）。
+	// nil = 老数据没这字段，按「显示」处理；false 才是用户主动关掉。
+	QuickAccess *bool `json:"quickAccess,omitempty"`
 }
 
 // Downloader 一台下载器的连接配置。
@@ -514,6 +517,10 @@ func (s *Store) SetSettings(patch Settings) error {
 	// 主页分组标题开关：指针类型 —— 传 false 也能落盘（bool 零值会被「空字段不改」吞掉）
 	if patch.HideGroupTitles != nil {
 		s.data.Settings.HideGroupTitles = patch.HideGroupTitles
+	}
+	// 常用入口开关：同样是指针，false 能落盘
+	if patch.QuickAccess != nil {
+		s.data.Settings.QuickAccess = patch.QuickAccess
 	}
 	s.mu.Unlock()
 	return s.Save()

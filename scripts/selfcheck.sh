@@ -306,6 +306,17 @@ fi
 # backdrop-filter 让 .top 成为 stacking context，必须给它明确层级，否则弹层被卡片盖住
 need 'position:relative;z-index:60' "顶栏有独立层级（否则搜索建议/引擎菜单被卡片压住）"
 
+# ---------- 常用入口（2026-12-09） ----------
+need 'id="qaRow"' "内容区顶部有常用入口容器"
+need 'function recordVisit' "点击卡片会记录频次"
+need 'recordVisit(c.dataset.id)' "卡片点击处确实调了记录"
+need 'id="btnQuickAccess"' "设置里有「显示常用入口」开关"
+grep -Fq -- 'QuickAccess *bool' internal/store/store.go 2>/dev/null \
+  || grep -Eq 'QuickAccess[[:space:]]+\*bool' internal/store/store.go \
+  && ok "开关状态落盘" || bad "缺 QuickAccess 字段"
+# 阈值必须是 ≥2：偶尔点一次的不该上首页（波哥明确要求）
+grep -Fq -- 'var QA_MIN = 2;' web/index.html && ok "阈值 ≥2 次才进常用" || bad "阈值不是 2：点一次就上榜了"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"
