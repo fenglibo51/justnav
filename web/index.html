@@ -1749,7 +1749,6 @@ html[data-wall="none"] .ck-wx .ck-sub{color:var(--muted)}
 .qa-item .ico svg{width:14px;height:14px}
 .qa-item .ico img{width:100%;height:100%;object-fit:contain;display:block}
 .qa-item .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.qa-item .ct{flex:0 0 auto;font-size:10.5px;color:var(--faint);font-variant-numeric:tabular-nums}
 html[data-wall="none"] .qa-item{background:var(--glass-2);color:var(--ink)}
 
 /* 主页隐藏分组标题（设置里的开关）：只让文字不可见，元素仍然占位 ——
@@ -3082,6 +3081,10 @@ html:not([data-wall="none"]) .dlg-in:focus{
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-6h5v6"/></svg>
     打开内网地址
   </button>
+  <button class="ctx-item" data-act="pin" role="menuitem">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M8 3h8l-1.2 5.2a5 5 0 0 0 2.7 5.6L19 15H5l1.5-1.2a5 5 0 0 0 2.7-5.6z"/></svg>
+    <span id="ctxPinLabel">置顶到常用</span>
+  </button>
   <div class="ctx-sep"></div>
   <button class="ctx-item" data-act="edit" role="menuitem">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M14.5 6.5l3 3"/></svg>
@@ -3244,6 +3247,7 @@ html:not([data-wall="none"]) .dlg-in:focus{
     applyGrpTitleVis();
     // 常用入口开关（2026-12-09）：默认开
     SET.quickAccess = st.quickAccess !== false;
+    SET.quickPins = Array.isArray(st.quickPins) ? st.quickPins.slice() : [];
     paintQuickAccessBtn();
     paintQuickAccess();
     if (st.weather && st.weather.city) {
@@ -5432,6 +5436,20 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     paintQuickAccess();
   }
   function quickAccessOn() { return !(SET && SET.quickAccess === false); }
+  // 手动置顶（2026-12-09）：存服务端 settings.quickPins（跟账号走），
+  // 频次统计留在本地 —— 置顶是明确意图，不该换台设备就没了。
+  function isPinned(id) { return ((SET && SET.quickPins) || []).indexOf(id) >= 0; }
+  function togglePin(id) {
+    if (!id) return;
+    var pins = ((SET && SET.quickPins) || []).slice();
+    var i = pins.indexOf(id);
+    if (i >= 0) pins.splice(i, 1);
+    else pins.unshift(id);            // 新置顶的排最前
+    SET.quickPins = pins.slice(0, 12);
+    saveSettings({ quickPins: SET.quickPins });
+    paintQuickAccess();
+    toast(i >= 0 ? "已取消置顶" : "已置顶到常用");
+  }
   function paintQuickAccessBtn() {
     var b = document.getElementById("btnQuickAccess");
     if (b) b.setAttribute("aria-pressed", quickAccessOn() ? "true" : "false");
@@ -5440,26 +5458,40 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     var box = document.getElementById("qaRow");
     if (!box) return;
     if (!quickAccessOn()) { box.hidden = true; box.innerHTML = ""; return; }
+    // 先把置顶的按 pins 顺序摆好（置顶不看点击次数，手动置顶就是要它在）
+    var pins = ((SET && SET.quickPins) || []);
+    var out = [], used = {};
+    pins.forEach(function (id) {
+      var hit = null, g = "";
+      (DATA || []).forEach(function (sec) {
+        sec.items.forEach(function (it) { if (it.id === id) { hit = it; g = sec.g; } });
+      });
+      if (hit && !used[id]) { used[id] = 1; out.push({ it: hit, g: g, pinned: true }); }
+    });
+    // 再补频次高的（点过 ≥2 次），跳过已置顶的
     var cands = [];
     (DATA || []).forEach(function (sec) {
       sec.items.forEach(function (it) {
-        var v = it.id ? VISITS[it.id] : null;
+        if (!it.id || used[it.id]) return;
+        var v = VISITS[it.id];
         if (!v || (v.c || 0) < QA_MIN) return;
         cands.push({ it: it, g: sec.g, c: v.c || 0, t: v.t || 0 });
       });
     });
-    if (!cands.length) { box.hidden = true; box.innerHTML = ""; return; }
     cands.sort(function (a, b) { return (b.c - a.c) || (b.t - a.t); });
-    cands = cands.slice(0, QA_MAX);
+    out = out.concat(cands.slice(0, Math.max(0, QA_MAX - out.length)));
+    if (!out.length) { box.hidden = true; box.innerHTML = ""; return; }
+    cands = out;
     var html = '<div class="qa-hd">常用</div>';
     cands.forEach(function (x) {
       var cu = resolveCustomIconUrl(x.it.customIcon || "");
       var ico = cu
         ? '<span class="ico"><img src="' + esc(safeImgUrl(cu)) + '" alt=""></span>'
         : '<span class="ico">' + svg(x.it.ic) + '</span>';
-      html += '<button type="button" class="qa-item" data-qa="' + esc(x.it.id) + '" title="' +
-        esc(x.it.n + " · " + x.g + " · 点过 " + x.c + " 次") + '">' + ico +
-        '<span class="nm">' + esc(x.it.n) + '</span><span class="ct">' + x.c + '</span></button>';
+      html += '<button type="button" class="qa-item" data-qa="' + esc(x.it.id) + '"' +
+        (x.pinned ? ' data-pinned="1"' : '') + ' title="' +
+        esc(x.it.n + " · " + x.g + (x.pinned ? " · 已置顶（右键取消）" : " · 右键置顶")) + '">' + ico +
+        '<span class="nm">' + esc(x.it.n) + '</span></button>';
     });
     box.innerHTML = html;
     box.hidden = false;
@@ -5467,6 +5499,12 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
   (function bindQuickAccess() {
     var box = document.getElementById("qaRow");
     if (!box) return;
+    box.addEventListener("contextmenu", function (e) {
+      var b = e.target.closest("[data-qa]");
+      if (!b) return;
+      e.preventDefault();
+      togglePin(b.dataset.qa);
+    });
     box.addEventListener("click", function (e) {
       var b = e.target.closest("[data-qa]");
       if (!b) return;
@@ -7627,6 +7665,8 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     ctxCurId = card.dataset.id;
     var bo = ctxMenuEl.querySelector('[data-act="open-out"]');
     var bi = ctxMenuEl.querySelector('[data-act="open-in"]');
+    var pl = ctxMenuEl.querySelector("#ctxPinLabel");
+    if (pl) pl.textContent = isPinned(card.dataset.id) ? "取消置顶" : "置顶到常用";
     // 没配的那个地址置灰 —— 点了没反应比置灰更让人困惑
     if (bo) bo.disabled = !found.it.oe;
     if (bi) bi.disabled = !found.it.ii;
@@ -7704,6 +7744,8 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
       } else if (act === "open-in") {
         if (it.ii) window.open(it.ii, "_blank", "noopener");
         else toast("这个条目没填内网地址");
+      } else if (act === "pin") {
+        togglePin(found.it.id);
       } else if (act === "edit") {
         openEdit(found);
       } else if (act === "del") {
@@ -7743,6 +7785,8 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
       } else if (act === "open-in") {
         if (it.ii) window.open(it.ii, "_blank", "noopener");
         else toast("这个条目没填内网地址");
+      } else if (act === "pin") {
+        togglePin(it.id);          // 右键菜单里「置顶到常用 / 取消置顶」
       } else if (act === "edit") {
         openEdit(found);
       } else if (act === "del") {

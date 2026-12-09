@@ -317,6 +317,18 @@ grep -Fq -- 'QuickAccess *bool' internal/store/store.go 2>/dev/null \
 # 阈值必须是 ≥2：偶尔点一次的不该上首页（波哥明确要求）
 grep -Fq -- 'var QA_MIN = 2;' web/index.html && ok "阈值 ≥2 次才进常用" || bad "阈值不是 2：点一次就上榜了"
 
+# ---------- 常用入口：手动置顶（2026-12-09） ----------
+need 'id="ctxPinLabel"' "右键菜单里有置顶项"
+need 'function togglePin' "置顶/取消置顶逻辑"
+[ "$(grep -c 'act === "pin"' web/index.html)" -ge 2 ] \
+  && ok "右键菜单和长按弹窗都能置顶" || bad "只有一处能置顶（长按弹窗漏了）"
+grep -Eq 'QuickPins[[:space:]]+\[\]string' internal/store/store.go \
+  && ok "置顶存在服务端 settings（换设备也在）" || bad "置顶没落盘到服务端"
+grep -Fq -- 'sanitizeIDList(patch.QuickPins, 12)' internal/store/store.go \
+  && ok "置顶列表有去重/限 12 个" || bad "置顶列表没做过滤"
+# 次数不该显示在 chip 上（波哥要求）
+grep -Fq -- 'class="ct"' web/index.html && bad "常用 chip 又在显示点击次数" || ok "常用 chip 不显示次数"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"

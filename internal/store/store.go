@@ -90,6 +90,9 @@ type Settings struct {
 	// QuickAccess 主页是否显示「常用」入口（按点击频次自动排）。
 	// nil = 老数据没这字段，按「显示」处理；false 才是用户主动关掉。
 	QuickAccess *bool `json:"quickAccess,omitempty"`
+	// QuickPins 手动置顶到「常用」的条目 id（顺序即显示顺序）。
+	// 频次统计存在浏览器本地，置顶存在服务端 —— 置顶是明确意图，换设备也该在。
+	QuickPins []string `json:"quickPins,omitempty"`
 }
 
 // Downloader 一台下载器的连接配置。
@@ -133,6 +136,24 @@ func sanitizeWidgets(in []string) []string {
 		}
 		seen[k] = true
 		out = append(out, k)
+	}
+	return out
+}
+
+// sanitizeIDList 过滤空串 / 去重 / 限个数，顺序保留（置顶顺序就是它）。
+func sanitizeIDList(in []string, max int) []string {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, v := range in {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] || len(v) > 64 {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+		if len(out) >= max {
+			break
+		}
 	}
 	return out
 }
@@ -521,6 +542,10 @@ func (s *Store) SetSettings(patch Settings) error {
 	// 常用入口开关：同样是指针，false 能落盘
 	if patch.QuickAccess != nil {
 		s.data.Settings.QuickAccess = patch.QuickAccess
+	}
+	// 常用置顶：整体替换，过滤空串/去重/限 12 个
+	if patch.QuickPins != nil {
+		s.data.Settings.QuickPins = sanitizeIDList(patch.QuickPins, 12)
 	}
 	s.mu.Unlock()
 	return s.Save()
