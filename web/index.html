@@ -4068,7 +4068,9 @@ html:not([data-wall="none"]) .dlg-in:focus{
     return /^https?:\/\//i.test(u) ? u : "";
   }
   function hydrateFavicons() {
-    document.querySelectorAll(".card").forEach(function (c) {
+    // .qa-item（常用入口）也走这套：自定义图标 → 抓 favicon → 内置 SVG 兜底。
+    // 以前 chip 只画内置 SVG，跟卡片上的图标对不上（2026-12-09 修）。
+    document.querySelectorAll(".card, .qa-item").forEach(function (c) {
       var icon = c.querySelector(".ico");
       if (!icon || icon.querySelector("img")) return;
 
@@ -5513,17 +5515,19 @@ var HOLIDAYS = {"2026":{"2026-01-01":{"n":"元旦","o":1},"2026-01-02":{"n":"元
     cands = out;
     var html = '<div class="qa-hd">常用</div>';
     cands.forEach(function (x) {
-      var cu = resolveCustomIconUrl(x.it.customIcon || "");
-      var ico = cu
-        ? '<span class="ico"><img src="' + esc(safeImgUrl(cu)) + '" alt=""></span>'
-        : '<span class="ico">' + svg(x.it.ic) + '</span>';
+      // 图标交给 hydrateFavicons 统一处理：自定义图标（hd:/lib:/上传）→ 站点 favicon → 内置 SVG。
+      // 这里只放内置 SVG 占位 + 三个 data 属性，跟卡片的结构保持一致。
       html += '<button type="button" class="qa-item" data-qa="' + esc(x.it.id) + '"' +
+        ' data-n="' + esc(x.it.n) + '" data-fav="' + esc(faviconAttr(x.it)) + '"' +
+        ' data-custom-icon="' + esc(x.it.customIcon || "") + '"' +
         (x.pinned ? ' data-pinned="1"' : '') + ' title="' +
-        esc(x.it.n + " · " + x.g + (x.pinned ? " · 已置顶" : "")) + '">' + ico +
+        esc(x.it.n + " · " + x.g + (x.pinned ? " · 已置顶" : "")) + '">' +
+        '<span class="ico no-img" data-h="' + esc(x.it.h) + '">' + svg(x.it.ic) + '</span>' +
         '<span class="nm">' + esc(x.it.n) + '</span></button>';
     });
     box.innerHTML = html;
     box.hidden = false;
+    hydrateFavicons();   // 补自定义图标 / favicon（跟卡片同一个函数）
   }
   (function bindQuickAccess() {
     var box = document.getElementById("qaRow");

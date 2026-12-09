@@ -337,6 +337,13 @@ grep -Fq -- 'html[data-wall="none"] .qa-item{' web/index.html && ok "纯色模�
 # 右键 chip 不能直接取消置顶（误触代价太大）
 grep -Fq -- 'togglePin(b.dataset.qa)' web/index.html && bad "右键 chip 又会直接取消置顶" || ok "右键 chip 不取消置顶"
 
+# ---------- 常用 chip 的图标跟卡片一致（2026-12-09） ----------
+# chip 必须走和卡片同一条图标链：自定义图标 → favicon → 内置 SVG。
+# 以前只画内置 SVG，卡片上是真 favicon，两处对不上。
+need 'document.querySelectorAll(".card, .qa-item")' "hydrateFavicons 同时处理卡片和常用 chip"
+need 'data-custom-icon="' "chip 带上自定义图标信息"
+need 'hydrateFavicons();   // 补自定义图标' "画完 chip 立刻补图标"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"
