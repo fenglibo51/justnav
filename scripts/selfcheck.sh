@@ -355,6 +355,13 @@ grep -Fq -- 'if (inField) return;              // 输入框里不拦任何键' w
   && ok "输入框里不拦键" || bad "输入框里的按键被拦截了"
 grep -Fq -- '#sections .card.kb-focus' web/index.html && ok "键盘选中环有样式" || bad "键盘选中没有可见反馈"
 
+# ---------- 状态开关：保存失败要看得见（2026-12-09） ----------
+# 以前 toggleGroupStat 走 saveSettings()，错误被吞 → 表现是「点了有效、刷新变回去」。
+# 现在落盘要确认：失败回滚 UI 并 toast 说明。
+need '这个开关没保存成功' "保存失败会明确提示（不再静默）"
+need 'SET.statusOff = prev;' "保存失败会把 UI 回滚到点击前"
+grep -Fq -- 'if (srv) {' web/index.html && ok "以服务端回包为准（白名单过滤后的结果）" || bad "没按服务端回包校正状态"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"

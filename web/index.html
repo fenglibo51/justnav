@@ -3989,17 +3989,36 @@ html:not([data-wall="none"]) .dlg-in:focus{
   }
   function toggleGroupStat(g) {
     if (!LIVE) { toast("离线演示模式，改不了"); return; }
-    var off = ((SET && SET.statusOff) || []).slice();
+    var prev = ((SET && SET.statusOff) || []).slice();
+    var off = prev.slice();
     var i = off.indexOf(g);
     if (i >= 0) {
       off.splice(i, 1);
     } else {
       off.push(g);
     }
+    // 先乐观更新（点了就有反馈），但落盘要确认 —— 以前用 saveSettings() 把错误吞了，
+    // 表现就是「点了有效、一刷新又变回去」（2026-12-09）
     SET.statusOff = off;
-    saveSettings({ statusOffGroups: off });
     buildNav(); render(); paintStatuses();
     toast(i >= 0 ? "「" + g + "」恢复显示通断状态" : "「" + g + "」不再显示通断状态（探测照常在跑）");
+
+    api("/api/settings", { method: "POST", body: JSON.stringify({ statusOffGroups: off }) })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (j) {
+        // 以服务端回包为准（它会做白名单过滤），不一致就按服务端的来
+        var srv = (j && j.settings && Array.isArray(j.settings.statusOffGroups)) ? j.settings.statusOffGroups : null;
+        if (srv) {
+          SET.statusOff = srv;
+          buildNav(); render(); paintStatuses();
+        }
+      })
+      .catch(function (e) {
+        // 存不上就回滚 UI，别让用户以为设置成功了
+        SET.statusOff = prev;
+        buildNav(); render(); paintStatuses();
+        toast("这个开关没保存成功：" + ((e && e.message) || "网络错误"));
+      });
   }
   // 内置高清服务图标库（SVG 矢量圆角方块，零外部依赖、4 倍放大也不糊）
   function makeHdSvg(c1, c2, body) {
