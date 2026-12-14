@@ -362,6 +362,15 @@ need '这个开关没保存成功' "保存失败会明确提示（不再静默�
 need 'SET.statusOff = prev;' "保存失败会把 UI 回滚到点击前"
 grep -Fq -- 'if (srv) {' web/index.html && ok "以服务端回包为准（白名单过滤后的结果）" || bad "没按服务端回包校正状态"
 
+# ---------- 非 docker 卡片不参与状态呈现（2026-12-09） ----------
+# 灰化和左侧黄线都由 [data-off="1"] 驱动。以前只有状态点按 source 过滤，
+# 没勾「这是 Docker 容器」的卡片会出现「变灰+黄线但没有状态点」的半套效果。
+need 'esc(showStat ? st.code : "")' "非 docker 卡片不写 data-off（不灰化、不画黄线）"
+# 反向断言只盯「卡片元素那一行」——状态点 <span class="stat" data-off=...> 是另一处，
+# 它本来就只在该渲染时才输出，不该被这条误伤
+grep -Fq -- "'\" data-off=\"' + esc(st.code)" web/index.html \
+  && bad "卡片元素的 data-off 又变成无条件写入：非 docker 卡片会被灰化" || ok "卡片的 data-off 受 showStat 控制"
+
 # ---------- P2-10：安全响应头 + CSRF ----------
 grep -Fq -- 'func securityHeaders(' internal/api/api.go && ok "有安全响应头中间件" || bad "没有安全响应头"
 grep -Fq -- "Content-Security-Policy" internal/api/api.go && ok "下发 CSP" || bad "没有 CSP"

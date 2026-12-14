@@ -3022,7 +3022,8 @@ html:not([data-wall="none"]) .dlg-in:focus{
          在暗玻璃界面上炸出一块白，选项还白底白字看不清。 -->
     <label class="fld"><span>标签（可空）</span><input class="dlg-in" id="fTag" placeholder="主看" autocomplete="off"></label>
     <!-- 2026-11-19 手动添加的 docker 容器也要能显示状态灯：
-         勾选后 source 存为 docker，前端 statusOf/showStat 才会渲染状态灯。
+         勾选后 source 存为 docker，前端才会渲染通断状态（状态点 + 未响应时变灰 + 左侧黄线）。
+不勾的卡片不参与状态呈现，也不会被灰化 —— 只在侧栏「在线/未响应」统计里不计入。
          注意：状态灯是 HTTP 探测结果（内网地址通不通），不是容器运行态。 -->
     <label class="fld dockchk"><span>类型</span>
       <span class="dockwrap">
@@ -4229,7 +4230,12 @@ html:not([data-wall="none"]) .dlg-in:focus{
     var safeHref = safeUrl(href);
 
     return '<div class="card" role="button" tabindex="0" data-id="' + esc(it.id || "") +
-      '" data-href="' + esc(safeHref) + '" data-n="' + esc(it.n) + '" data-off="' + esc(st.code) + '"' +
+      '" data-href="' + esc(safeHref) + '" data-n="' + esc(it.n) + '"' +
+      // ★ 非 docker 卡片不写 data-off（2026-12-09）
+      //   灰化和黄竖线都是 [data-off="1"] 驱动的，以前只有状态点按 source 过滤，
+      //   于是「没勾 Docker 容器」的卡片会出现「变灰 + 黄线，但没有状态点」的半套效果，
+      //   用户完全看不出这是探测结果。
+      ' data-off="' + esc(showStat ? st.code : "") + '"' +
       ' data-g="' + esc(gname) + '" data-oe="' + esc(it.oe || "") + '"' +
       ' data-size="' + esc(size) + '" data-fav="' + esc(faviconAttr(it)) + '"' +
       ' data-custom-icon="' + esc(it.customIcon || "") + '">' +
