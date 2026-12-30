@@ -110,6 +110,9 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
+	// 宿主机 CPU 采样：后台每 2 秒一次，页面打开前就有值（不能等请求里现采）
+	api.StartHostStats()
+
 	// 壁纸每日后台任务：启动时补一次，之后每 6 小时检查（同一天不会重复下载）
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

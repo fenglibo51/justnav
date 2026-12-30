@@ -24,13 +24,68 @@ type HostStats struct {
 	DiskPct    float64 `json:"diskPercent"`
 }
 
-var (
-	cpuMu       sync.Mutex
-	lastCPUIdle uint64
-	lastCPUTot  uint64
-	lastCPUPct  float64
-	lastCPUAt   time.Time
-)
+// CPU 占用：后台每 2 秒采一次，请求直接读缓存值。
+//
+// 不能在 handler 里现采：早先的写法是「首次 / 超过 2 分钟没采过 → time.Sleep(120ms)
+// 现算一个 120ms 窗口」。4 核机器上 120ms 只有 ~48 个 jiffies，再正好落在
+// 「打开页面」那一瞬的请求突发上，读出来就是 90%+，而持续占用其实只有 30% 左右。
+// 后台常驻采样把窗口拉到 2 秒，且算的是【请求到来之前】那 2 秒，
+// 不会把这次请求自己引起的瞬时负载算进去。
+const cpuSampleInterval = 2 * time.Second
+
+type cpuSampler struct {
+	once sync.Once
+
+	mu    sync.Mutex
+	idle  uint64
+	total uint64
+	pct   float64
+}
+
+var hostCPU = &cpuSampler{}
+
+// StartHostStats 启动宿主机 CPU 采样（幂等）。main 里启动一次，保证页面打开前就有值。
+func StartHostStats() { hostCPU.start() }
+
+func (c *cpuSampler) start() {
+	c.once.Do(func() { go c.loop() })
+}
+
+func (c *cpuSampler) loop() {
+	idle, total, ok := readCPUTicks()
+	if !ok {
+		return // 读不到 /proc/stat（非 Linux）就不转了，Percent 恒为 0
+	}
+	c.mu.Lock()
+	c.idle, c.total = idle, total
+	c.mu.Unlock()
+
+	wait := 500 * time.Millisecond // 启动后先快采一次，别让头两秒打开页面看到 0%
+	for {
+		time.Sleep(wait)
+		wait = cpuSampleInterval
+		idle, total, ok := readCPUTicks()
+		if !ok {
+			continue
+		}
+		c.mu.Lock()
+		if total > c.total {
+			dIdle := float64(idle - c.idle)
+			dTot := float64(total - c.total)
+			if dTot > 0 {
+				c.pct = clampPct((1.0 - dIdle/dTot) * 100.0)
+			}
+			c.idle, c.total = idle, total
+		}
+		c.mu.Unlock()
+	}
+}
+
+func (c *cpuSampler) Percent() float64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pct
+}
 
 func readCPUTicks() (idle, total uint64, ok bool) {
 	f, err := os.Open("/proc/stat")
@@ -64,34 +119,8 @@ func readCPUTicks() (idle, total uint64, ok bool) {
 }
 
 func sampleCPUPercent() float64 {
-	cpuMu.Lock()
-	defer cpuMu.Unlock()
-
-	idle1, tot1, ok := readCPUTicks()
-	if !ok {
-		return 0
-	}
-	// 首次或间隔太久：短采样 120ms 拿实时差值
-	if lastCPUTot == 0 || time.Since(lastCPUAt) > 2*time.Minute {
-		lastCPUIdle, lastCPUTot, lastCPUAt = idle1, tot1, time.Now()
-		time.Sleep(120 * time.Millisecond)
-		idle2, tot2, ok2 := readCPUTicks()
-		if !ok2 || tot2 <= tot1 {
-			return lastCPUPct
-		}
-		dIdle := float64(idle2 - idle1)
-		dTot := float64(tot2 - tot1)
-		lastCPUIdle, lastCPUTot, lastCPUAt = idle2, tot2, time.Now()
-		lastCPUPct = clampPct((1.0 - dIdle/dTot) * 100.0)
-		return lastCPUPct
-	}
-	if tot1 > lastCPUTot {
-		dIdle := float64(idle1 - lastCPUIdle)
-		dTot := float64(tot1 - lastCPUTot)
-		lastCPUIdle, lastCPUTot, lastCPUAt = idle1, tot1, time.Now()
-		lastCPUPct = clampPct((1.0 - dIdle/dTot) * 100.0)
-	}
-	return lastCPUPct
+	hostCPU.start()
+	return hostCPU.Percent()
 }
 
 func clampPct(v float64) float64 {
